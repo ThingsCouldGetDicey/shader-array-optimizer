@@ -30,6 +30,19 @@ for name,flags in [('mutable-updates',[]),('mutable-partial',['-DPARTIAL'])]:
  r,dst=transform(src,'mutable')
  assert r['mutable_arrays']==2,(name,r)
  results.append({'fixture':name,'mode':'mutable','result':r})
+# Automatic selection is shader-content driven; negative cases remain unchanged.
+for entry in results:
+ if entry['mode']=='mutable': src=out/(entry['fixture']+'.spv')
+ else:
+  group=next(g for g in ['uniform','immutable','affine'] if (root/g/entry['fixture']).exists())
+  src=out/(group+'-'+pathlib.Path(entry['fixture']).stem+'.spv')
+ auto,dst=transform(src,'auto')
+ assert auto['changed']==entry['result']['changed'],(entry,auto)
+ assert dst.stat().st_size<=src.stat().st_size
+ first=dst.read_bytes()
+ _,again=transform(src,'auto')
+ assert again.read_bytes()==first
+print(len(results),'automatic selection and determinism cases passed')
 # Non-destructive output contract.
 src=out/'mutable-updates.spv';original=src.read_bytes()
 r=subprocess.run([exe,'all',str(src),str(src)],capture_output=True,timeout=30)

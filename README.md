@@ -74,3 +74,7 @@ Licensing for the standalone snapshot must be selected before public distributio
 ## Recorded measurements
 
 See [RESULTS.md](RESULTS.md) and the synthetic benchmark CSVs in evidence/.
+
+## Local universal-selection research
+
+The `auto` mode and native candidate API are described in [UNIVERSAL-RESEARCH.md](UNIVERSAL-RESEARCH.md). They perform offline static screening, not automatic runtime deployment or performance certification.

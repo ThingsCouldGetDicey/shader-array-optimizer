@@ -1,7 +1,5 @@
 // Standalone offline review tool. Never installs a shader or modifies input.
-#include "promote.hpp"
-#include "small_array.hpp"
-#include "uniform_copy.hpp"
+#include "optimizer.hpp"
 #include <filesystem>
 #include <fstream>
 #include <iostream>
@@ -12,9 +10,10 @@ namespace fs = std::filesystem;
 using uniform_copy::W;
 int main(int argc, char **argv) {
   if (argc != 4) {
-    std::cerr << "usage: shader-array-opt "
-                 "uniform|immutable|mutable|uniform-immutable|all input.spv "
-                 "new-output.spv\n";
+    std::cerr
+        << "usage: shader-array-opt "
+           "uniform|immutable|mutable|uniform-immutable|all|auto input.spv "
+           "new-output.spv\n";
     return 2;
   }
   std::string mode = argv[1];
@@ -23,7 +22,7 @@ int main(int argc, char **argv) {
   bool use_immutable =
       mode == "immutable" || mode == "uniform-immutable" || mode == "all";
   bool use_mutable = mode == "mutable" || mode == "all";
-  if (!use_uniform && !use_immutable && !use_mutable)
+  if (mode != "auto" && !use_uniform && !use_immutable && !use_mutable)
     return 2;
   const fs::path input = argv[2], output = argv[3];
   std::error_code ec;
@@ -45,57 +44,16 @@ int main(int argc, char **argv) {
   });
   if (!f || !tools.Validate(original))
     return 3;
-  W current = original;
-  uniform_copy::Report u;
-  small_array::Result s;
-  mutable_array::Report m;
-  if (use_uniform)
-    for (unsigned i = 0; i < 64; i++) {
-      W next;
-      uniform_copy::Report r;
-      if (!uniform_copy::optimize(current.data(), current.size(), next, r))
-        break;
-      if (!tools.Validate(next))
-        return 4;
-      current = std::move(next);
-      u.loops += r.loops;
-      u.arrays += r.arrays;
-      u.cells += r.cells;
-      u.reads += r.reads;
-    }
-  if (use_immutable) {
-    W next;
-    if (small_array::run(current.data(), current.size(), next, s)) {
-      if (!tools.Validate(next))
-        return 4;
-      current = std::move(next);
-    }
-  }
-  if (use_mutable) {
-    for (unsigned i = 0; i < 64; i++) {
-      uniform_copy::Module module;
-      if (!module.parse(current.data(), current.size()))
-        return 4;
-      W next;
-      if (!mutable_array::one(module, next, m))
-        break;
-      if (!tools.Validate(next))
-        return 4;
-      current = std::move(next);
-    }
-    if (m.arrays) {
-      spvtools::Optimizer opt(SPV_ENV_VULKAN_1_3);
-      opt.RegisterPass(spvtools::CreateSSARewritePass());
-      opt.RegisterPass(spvtools::CreateAggressiveDCEPass());
-      W next;
-      if (!opt.Run(current.data(), current.size(), &next) ||
-          !tools.Validate(next))
-        return 4;
-      current = std::move(next);
-    }
-  }
-  if (!tools.Validate(current))
+  W current;
+  shader_optimizer::Report report;
+  if (!(mode == "auto" ? shader_optimizer::select(original, current, report)
+                       : shader_optimizer::transform(original, current, report,
+                                                     use_uniform, use_immutable,
+                                                     use_mutable)))
     return 4;
+  const auto &u = report.u;
+  const auto &s = report.s;
+  const auto &m = report.m;
   // A new file only. This experimental CLI is intended for trusted local input.
   // Keep source bytes intact even when no transformation is eligible.
   std::ofstream out(output, std::ios::binary);
