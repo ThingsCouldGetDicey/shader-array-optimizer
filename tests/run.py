@@ -1,0 +1,38 @@
+"""Independent offline regression tests; no proprietary shaders or GPU required."""
+import json, pathlib, subprocess, sys
+exe,folder,assembler,validator,glslang=sys.argv[1:]
+root=pathlib.Path(__file__).resolve().parent/'fixtures'
+out=pathlib.Path(folder);out.mkdir(parents=True,exist_ok=True)
+def run(args,**kw):return subprocess.run(args,check=True,timeout=30,**kw)
+def transform(src,mode):
+ dst=out/(src.stem+'.'+mode+'.candidate.spv')
+ if dst.exists():dst.unlink()
+ report=json.loads(run([exe,mode,str(src),str(dst)],capture_output=True,text=True).stdout)
+ run([validator,'--target-env','vulkan1.3',str(dst)])
+ assert report['changed']==(src.read_bytes()!=dst.read_bytes())
+ return report,dst
+results=[]
+for group in ['uniform','immutable','affine']:
+ for f in sorted((root/group).glob('*.spvasm')):
+  src=out/(group+'-'+f.stem+'.spv')
+  run([assembler,'--target-env','vulkan1.3',str(f),'-o',str(src)])
+  run([validator,'--target-env','vulkan1.3',str(src)])
+  mode='immutable' if group=='immutable' else 'uniform'
+  r,dst=transform(src,mode)
+  negative=any(k in f.stem for k in ['partial','mutable','mutate','escape','cross-block','pointer-writing'])
+  assert r['changed']!=negative,(f,r)
+  if negative:assert src.read_bytes()==dst.read_bytes()
+  else:assert (r['immutable_arrays']==2 if group=='immutable' else r['uniform_loops']==1)
+  results.append({'fixture':f.name,'mode':mode,'result':r})
+for name,flags in [('mutable-updates',[]),('mutable-partial',['-DPARTIAL'])]:
+ src=out/(name+'.spv')
+ run([glslang,'-V','--target-env','vulkan1.3',*flags,'-o',str(src),str(root/'mutable/fixture.frag')])
+ r,dst=transform(src,'mutable')
+ assert r['mutable_arrays']==2,(name,r)
+ results.append({'fixture':name,'mode':'mutable','result':r})
+# Non-destructive output contract.
+src=out/'mutable-updates.spv';original=src.read_bytes()
+r=subprocess.run([exe,'all',str(src),str(src)],capture_output=True,timeout=30)
+assert r.returncode!=0 and src.read_bytes()==original
+print(len(results),'synthetic positive/negative structural regression cases passed; overwrite rejection passed')
+(out/'results.json').write_text(json.dumps(results,indent=2)+'\n')

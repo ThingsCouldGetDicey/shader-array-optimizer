@@ -1,0 +1,278 @@
+{
+  "status": "experimental_local_review",
+  "structural_cases": 22,
+  "structural_passed": 22,
+  "private_reference_outputs_byte_identical": 9,
+  "private_reference_modules_in_archive": 0,
+  "gpu_execution_in_this_packaging_step": false,
+  "new_cross_vendor_runtime_qualification": false,
+  "visual_equivalence_established": false,
+  "compiler": "GCC 16.2.1",
+  "spirv_tools": "2026.4.rc2 ef96ed763",
+  "tests": [
+    {
+      "fixture": "n12-p1-s4.spvasm",
+      "mode": "uniform",
+      "result": {
+        "uniform_loops": 1,
+        "uniform_cells": 96,
+        "uniform_reads": 8,
+        "immutable_arrays": 0,
+        "mutable_arrays": 0,
+        "changed": true
+      }
+    },
+    {
+      "fixture": "n16-p0-s4.spvasm",
+      "mode": "uniform",
+      "result": {
+        "uniform_loops": 1,
+        "uniform_cells": 64,
+        "uniform_reads": 4,
+        "immutable_arrays": 0,
+        "mutable_arrays": 0,
+        "changed": true
+      }
+    },
+    {
+      "fixture": "n2-p0-s1.spvasm",
+      "mode": "uniform",
+      "result": {
+        "uniform_loops": 1,
+        "uniform_cells": 2,
+        "uniform_reads": 1,
+        "immutable_arrays": 0,
+        "mutable_arrays": 0,
+        "changed": true
+      }
+    },
+    {
+      "fixture": "n3-p1-s2.spvasm",
+      "mode": "uniform",
+      "result": {
+        "uniform_loops": 1,
+        "uniform_cells": 18,
+        "uniform_reads": 6,
+        "immutable_arrays": 0,
+        "mutable_arrays": 0,
+        "changed": true
+      }
+    },
+    {
+      "fixture": "n6-p1-s11.spvasm",
+      "mode": "uniform",
+      "result": {
+        "uniform_loops": 1,
+        "uniform_cells": 90,
+        "uniform_reads": 15,
+        "immutable_arrays": 0,
+        "mutable_arrays": 0,
+        "changed": true
+      }
+    },
+    {
+      "fixture": "n6-p1-s2-mutable.spvasm",
+      "mode": "uniform",
+      "result": {
+        "uniform_loops": 0,
+        "uniform_cells": 0,
+        "uniform_reads": 0,
+        "immutable_arrays": 0,
+        "mutable_arrays": 0,
+        "changed": false
+      }
+    },
+    {
+      "fixture": "n6-p1-s2-partial-trip.spvasm",
+      "mode": "uniform",
+      "result": {
+        "uniform_loops": 0,
+        "uniform_cells": 0,
+        "uniform_reads": 0,
+        "immutable_arrays": 0,
+        "mutable_arrays": 0,
+        "changed": false
+      }
+    },
+    {
+      "fixture": "n6-p1-s2-partial.spvasm",
+      "mode": "uniform",
+      "result": {
+        "uniform_loops": 0,
+        "uniform_cells": 0,
+        "uniform_reads": 0,
+        "immutable_arrays": 0,
+        "mutable_arrays": 0,
+        "changed": false
+      }
+    },
+    {
+      "fixture": "n2.spvasm",
+      "mode": "immutable",
+      "result": {
+        "uniform_loops": 0,
+        "uniform_cells": 0,
+        "uniform_reads": 0,
+        "immutable_arrays": 2,
+        "mutable_arrays": 0,
+        "changed": true
+      }
+    },
+    {
+      "fixture": "n3-cross-block.spvasm",
+      "mode": "immutable",
+      "result": {
+        "uniform_loops": 0,
+        "uniform_cells": 0,
+        "uniform_reads": 0,
+        "immutable_arrays": 0,
+        "mutable_arrays": 0,
+        "changed": false
+      }
+    },
+    {
+      "fixture": "n3-escape.spvasm",
+      "mode": "immutable",
+      "result": {
+        "uniform_loops": 0,
+        "uniform_cells": 0,
+        "uniform_reads": 0,
+        "immutable_arrays": 0,
+        "mutable_arrays": 0,
+        "changed": false
+      }
+    },
+    {
+      "fixture": "n3-mutate.spvasm",
+      "mode": "immutable",
+      "result": {
+        "uniform_loops": 0,
+        "uniform_cells": 0,
+        "uniform_reads": 0,
+        "immutable_arrays": 0,
+        "mutable_arrays": 0,
+        "changed": false
+      }
+    },
+    {
+      "fixture": "n3-partial.spvasm",
+      "mode": "immutable",
+      "result": {
+        "uniform_loops": 0,
+        "uniform_cells": 0,
+        "uniform_reads": 0,
+        "immutable_arrays": 0,
+        "mutable_arrays": 0,
+        "changed": false
+      }
+    },
+    {
+      "fixture": "n3.spvasm",
+      "mode": "immutable",
+      "result": {
+        "uniform_loops": 0,
+        "uniform_cells": 0,
+        "uniform_reads": 0,
+        "immutable_arrays": 2,
+        "mutable_arrays": 0,
+        "changed": true
+      }
+    },
+    {
+      "fixture": "n4.spvasm",
+      "mode": "immutable",
+      "result": {
+        "uniform_loops": 0,
+        "uniform_cells": 0,
+        "uniform_reads": 0,
+        "immutable_arrays": 2,
+        "mutable_arrays": 0,
+        "changed": true
+      }
+    },
+    {
+      "fixture": "affine-16-plain.spvasm",
+      "mode": "uniform",
+      "result": {
+        "uniform_loops": 1,
+        "uniform_cells": 162,
+        "uniform_reads": 27,
+        "immutable_arrays": 0,
+        "mutable_arrays": 0,
+        "changed": true
+      }
+    },
+    {
+      "fixture": "affine-16-wrap.spvasm",
+      "mode": "uniform",
+      "result": {
+        "uniform_loops": 1,
+        "uniform_cells": 162,
+        "uniform_reads": 27,
+        "immutable_arrays": 0,
+        "mutable_arrays": 0,
+        "changed": true
+      }
+    },
+    {
+      "fixture": "affine-4-plain.spvasm",
+      "mode": "uniform",
+      "result": {
+        "uniform_loops": 1,
+        "uniform_cells": 90,
+        "uniform_reads": 15,
+        "immutable_arrays": 0,
+        "mutable_arrays": 0,
+        "changed": true
+      }
+    },
+    {
+      "fixture": "affine-4-wrap.spvasm",
+      "mode": "uniform",
+      "result": {
+        "uniform_loops": 1,
+        "uniform_cells": 90,
+        "uniform_reads": 15,
+        "immutable_arrays": 0,
+        "mutable_arrays": 0,
+        "changed": true
+      }
+    },
+    {
+      "fixture": "pointer-writing-extinst.spvasm",
+      "mode": "uniform",
+      "result": {
+        "uniform_loops": 0,
+        "uniform_cells": 0,
+        "uniform_reads": 0,
+        "immutable_arrays": 0,
+        "mutable_arrays": 0,
+        "changed": false
+      }
+    },
+    {
+      "fixture": "mutable-updates",
+      "mode": "mutable",
+      "result": {
+        "uniform_loops": 0,
+        "uniform_cells": 0,
+        "uniform_reads": 0,
+        "immutable_arrays": 0,
+        "mutable_arrays": 2,
+        "changed": true
+      }
+    },
+    {
+      "fixture": "mutable-partial",
+      "mode": "mutable",
+      "result": {
+        "uniform_loops": 0,
+        "uniform_cells": 0,
+        "uniform_reads": 0,
+        "immutable_arrays": 0,
+        "mutable_arrays": 2,
+        "changed": true
+      }
+    }
+  ]
+}

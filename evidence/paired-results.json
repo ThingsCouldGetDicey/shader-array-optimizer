@@ -1,0 +1,174 @@
+{
+  "original": [
+    {
+      "mode": 0,
+      "draws": 1,
+      "baseline_ms": 0.344048,
+      "candidate_ms": 0.041088,
+      "paired_median_reduction_pct": 87.92796960908336
+    },
+    {
+      "mode": 0,
+      "draws": 4,
+      "baseline_ms": 1.337552,
+      "candidate_ms": 0.146368,
+      "paired_median_reduction_pct": 88.92386850487652
+    },
+    {
+      "mode": 0,
+      "draws": 12,
+      "baseline_ms": 3.7879199999999997,
+      "candidate_ms": 0.428976,
+      "paired_median_reduction_pct": 88.62620994200692
+    },
+    {
+      "mode": 1,
+      "draws": 1,
+      "baseline_ms": 0.359552,
+      "candidate_ms": 0.040496000000000004,
+      "paired_median_reduction_pct": 88.81282859025276
+    },
+    {
+      "mode": 1,
+      "draws": 4,
+      "baseline_ms": 1.388,
+      "candidate_ms": 0.14638400000000001,
+      "paired_median_reduction_pct": 89.45681585790251
+    },
+    {
+      "mode": 1,
+      "draws": 12,
+      "baseline_ms": 3.559632,
+      "candidate_ms": 0.429216,
+      "paired_median_reduction_pct": 87.90361573099783
+    },
+    {
+      "mode": 2,
+      "draws": 1,
+      "baseline_ms": 0.362752,
+      "candidate_ms": 0.04048,
+      "paired_median_reduction_pct": 88.95605234490378
+    },
+    {
+      "mode": 2,
+      "draws": 4,
+      "baseline_ms": 1.366544,
+      "candidate_ms": 0.14646399999999998,
+      "paired_median_reduction_pct": 89.31023716928402
+    },
+    {
+      "mode": 2,
+      "draws": 12,
+      "baseline_ms": 3.563312,
+      "candidate_ms": 0.4292,
+      "paired_median_reduction_pct": 87.95367587064825
+    },
+    {
+      "mode": 3,
+      "draws": 1,
+      "baseline_ms": 0.376896,
+      "candidate_ms": 0.103488,
+      "paired_median_reduction_pct": 73.86982204438765
+    },
+    {
+      "mode": 3,
+      "draws": 4,
+      "baseline_ms": 1.557824,
+      "candidate_ms": 0.450192,
+      "paired_median_reduction_pct": 71.01288935347954
+    },
+    {
+      "mode": 3,
+      "draws": 12,
+      "baseline_ms": 4.666736,
+      "candidate_ms": 1.518672,
+      "paired_median_reduction_pct": 67.51805858997156
+    }
+  ],
+  "standard_O": [
+    {
+      "mode": 0,
+      "draws": 1,
+      "baseline_ms": 0.367424,
+      "candidate_ms": 0.040015999999999996,
+      "paired_median_reduction_pct": 89.13949059327884
+    },
+    {
+      "mode": 0,
+      "draws": 4,
+      "baseline_ms": 1.452848,
+      "candidate_ms": 0.146192,
+      "paired_median_reduction_pct": 89.92318577146284
+    },
+    {
+      "mode": 0,
+      "draws": 12,
+      "baseline_ms": 4.034304,
+      "candidate_ms": 0.42896,
+      "paired_median_reduction_pct": 89.331282544434
+    },
+    {
+      "mode": 1,
+      "draws": 1,
+      "baseline_ms": 0.38328,
+      "candidate_ms": 0.040496000000000004,
+      "paired_median_reduction_pct": 89.51174977688059
+    },
+    {
+      "mode": 1,
+      "draws": 4,
+      "baseline_ms": 1.462688,
+      "candidate_ms": 0.146448,
+      "paired_median_reduction_pct": 89.97025439694023
+    },
+    {
+      "mode": 1,
+      "draws": 12,
+      "baseline_ms": 3.7284319999999997,
+      "candidate_ms": 0.429344,
+      "paired_median_reduction_pct": 88.43339990919739
+    },
+    {
+      "mode": 2,
+      "draws": 1,
+      "baseline_ms": 0.37481600000000004,
+      "candidate_ms": 0.040768,
+      "paired_median_reduction_pct": 89.16687028717472
+    },
+    {
+      "mode": 2,
+      "draws": 4,
+      "baseline_ms": 1.472048,
+      "candidate_ms": 0.14657599999999998,
+      "paired_median_reduction_pct": 90.05032677881066
+    },
+    {
+      "mode": 2,
+      "draws": 12,
+      "baseline_ms": 3.76048,
+      "candidate_ms": 0.42944,
+      "paired_median_reduction_pct": 88.46169279018423
+    },
+    {
+      "mode": 3,
+      "draws": 1,
+      "baseline_ms": 0.40344,
+      "candidate_ms": 0.10417599999999999,
+      "paired_median_reduction_pct": 74.87900678527983
+    },
+    {
+      "mode": 3,
+      "draws": 4,
+      "baseline_ms": 1.6249280000000002,
+      "candidate_ms": 0.446224,
+      "paired_median_reduction_pct": 72.82658233864501
+    },
+    {
+      "mode": 3,
+      "draws": 12,
+      "baseline_ms": 4.8894400000000005,
+      "candidate_ms": 1.487968,
+      "paired_median_reduction_pct": 69.22339577008535
+    }
+  ]
+}

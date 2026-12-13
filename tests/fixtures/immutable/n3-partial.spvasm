@@ -1,0 +1,96 @@
+OpCapability Shader
+%gl = OpExtInstImport "GLSL.std.450"
+OpMemoryModel Logical GLSL450
+OpEntryPoint Fragment %main "main" %pos %out %buf %ctl
+OpExecutionMode %main OriginUpperLeft
+OpDecorate %pos BuiltIn FragCoord
+OpDecorate %out Location 0
+OpDecorate %tab ArrayStride 16
+OpMemberDecorate %UB 0 Offset 0
+OpDecorate %UB Block
+OpDecorate %buf DescriptorSet 0
+OpDecorate %buf Binding 0
+OpMemberDecorate %PC 0 Offset 0
+OpDecorate %PC Block
+%void = OpTypeVoid
+%fn = OpTypeFunction %void
+%bool = OpTypeBool
+%uint = OpTypeInt 32 0
+%float = OpTypeFloat 32
+%v4 = OpTypeVector %float 4
+%u0 = OpConstant %uint 0
+%u1 = OpConstant %uint 1
+%u2 = OpConstant %uint 2
+%u3 = OpConstant %uint 3
+%u4 = OpConstant %uint 4
+%u5 = OpConstant %uint 5
+%u6 = OpConstant %uint 6
+%u7 = OpConstant %uint 7
+%u8 = OpConstant %uint 8
+%u256 = OpConstant %uint 256
+%fa = OpConstant %float 0.03125
+%scale = OpConstant %float 0.001
+%tab = OpTypeArray %v4 %u256
+%UB = OpTypeStruct %tab
+%pUB = OpTypePointer Uniform %UB
+%pUV = OpTypePointer Uniform %v4
+%buf = OpVariable %pUB Uniform
+%PC = OpTypeStruct %uint
+%pPC = OpTypePointer PushConstant %PC
+%pPU = OpTypePointer PushConstant %uint
+%ctl = OpVariable %pPC PushConstant
+%pIn = OpTypePointer Input %v4
+%pOut = OpTypePointer Output %v4
+%pos = OpVariable %pIn Input
+%out = OpVariable %pOut Output
+%pF = OpTypePointer Function %float
+%arr = OpTypeArray %float %u3
+%pA = OpTypePointer Function %arr
+%main = OpFunction %void None %fn
+%entry = OpLabel
+%a = OpVariable %pA Function
+%b = OpVariable %pA Function
+%p = OpLoad %v4 %pos
+%px = OpCompositeExtract %float %p 0
+%py = OpCompositeExtract %float %p 1
+%x = OpConvertFToU %uint %px
+%y = OpConvertFToU %uint %py
+%cp = OpAccessChain %pPU %ctl %u0
+%mode = OpLoad %uint %cp
+%ym = OpIMul %uint %y %mode
+%xy = OpIAdd %uint %x %ym
+%idx = OpUMod %uint %xy %u3
+%bp = OpAccessChain %pUV %buf %u0 %idx
+%data = OpLoad %v4 %bp
+%v0 = OpCompositeExtract %float %data 0
+%pa0 = OpAccessChain %pF %a %u0
+OpStore %pa0 %v0
+%abs0 = OpExtInst %float %gl FAbs %v0
+%pb0 = OpAccessChain %pF %b %u0
+OpStore %pb0 %abs0
+%v1 = OpCompositeExtract %float %data 1
+%pa1 = OpAccessChain %pF %a %u1
+OpStore %pa1 %v1
+%abs1 = OpExtInst %float %gl FAbs %v1
+%pb1 = OpAccessChain %pF %b %u1
+OpStore %pb1 %abs1
+%v2 = OpCompositeExtract %float %data 2
+%pa2 = OpAccessChain %pF %a %u2
+%abs2 = OpExtInst %float %gl FAbs %v2
+%pb2 = OpAccessChain %pF %b %u2
+%c1 = OpFOrdGreaterThan %bool %abs1 %abs0
+%si1 = OpSelect %uint %c1 %u1 %u0
+%pp1 = OpAccessChain %pF %b %si1
+%max1 = OpLoad %float %pp1
+%c2 = OpFOrdGreaterThan %bool %abs2 %max1
+%si2 = OpSelect %uint %c2 %u2 %si1
+%pp2 = OpAccessChain %pF %b %si2
+%max2 = OpLoad %float %pp2
+%q = OpAccessChain %pF %a %si2
+%value = OpLoad %float %q
+%z = OpFMul %float %px %scale
+%mix = OpFAdd %float %value %z
+%color = OpCompositeConstruct %v4 %mix %max2 %value %fa
+OpStore %out %color
+OpReturn
+OpFunctionEnd
