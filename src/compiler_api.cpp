@@ -1,7 +1,7 @@
 #include "compiler_api.h"
 #include "optimizer.hpp"
-#include <cstdlib>
-#include <cstring>
+#include <algorithm>
+#include <memory>
 extern "C" int shader_opt_candidate_v1(const uint32_t *input, size_t word_count,
                                        uint32_t **output,
                                        size_t *output_count) {
@@ -12,21 +12,19 @@ extern "C" int shader_opt_candidate_v1(const uint32_t *input, size_t word_count,
   if (!input || word_count < 5 || word_count > 4u * 1024u * 1024u)
     return -1;
   try {
-    shader_optimizer::W original(input, input + word_count), candidate;
+    shader_optimizer::W original(input, input + word_count);
+    shader_optimizer::W candidate;
     shader_optimizer::Report report;
     if (!shader_optimizer::select(original, candidate, report) ||
         candidate == original)
       return 0;
-    auto *p = static_cast<uint32_t *>(
-        std::malloc(candidate.size() * sizeof(uint32_t)));
-    if (!p)
-      return 0;
-    std::memcpy(p, candidate.data(), candidate.size() * sizeof(uint32_t));
-    *output = p;
+    auto result = std::make_unique<uint32_t[]>(candidate.size());
+    std::copy(candidate.begin(), candidate.end(), result.get());
+    *output = result.release();
     *output_count = candidate.size();
     return 1;
   } catch (...) {
     return 0;
   }
 }
-extern "C" void shader_opt_free_v1(uint32_t *output) { std::free(output); }
+extern "C" void shader_opt_free_v1(uint32_t *output) { delete[] output; }

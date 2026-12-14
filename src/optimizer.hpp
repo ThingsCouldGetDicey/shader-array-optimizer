@@ -11,69 +11,81 @@ struct Report {
   small_array::Result s{};
   mutable_array::Report m{};
 };
+inline bool apply_uniform(W &current, uniform_copy::Report &u,
+                          spvtools::SpirvTools &tools) {
+  for (unsigned i = 0; i < 64; ++i) {
+    W next;
+    uniform_copy::Report r;
+    if (!uniform_copy::optimize(current.data(), current.size(), next, r))
+      break;
+    if (!tools.Validate(next))
+      return false;
+    current = std::move(next);
+    u.loops += r.loops;
+    u.arrays += r.arrays;
+    u.cells += r.cells;
+    u.reads += r.reads;
+  }
+  return true;
+}
+inline bool apply_immutable(W &current, small_array::Result &s,
+                            spvtools::SpirvTools &tools) {
+  W next;
+  if (!small_array::run(current.data(), current.size(), next, s))
+    return true;
+  if (!tools.Validate(next))
+    return false;
+  current = std::move(next);
+  return true;
+}
+inline bool apply_mutable(W &current, mutable_array::Report &m,
+                          spvtools::SpirvTools &tools, spv_target_env env) {
+  for (unsigned i = 0; i < 64; ++i) {
+    uniform_copy::Module parsed;
+    if (!parsed.parse(current.data(), current.size()))
+      return false;
+    W next;
+    if (!mutable_array::one(parsed, next, m))
+      break;
+    if (!tools.Validate(next))
+      return false;
+    current = std::move(next);
+  }
+  if (!m.arrays)
+    return true;
+  spvtools::Optimizer opt(env);
+  opt.RegisterPass(spvtools::CreateSSARewritePass());
+  opt.RegisterPass(spvtools::CreateAggressiveDCEPass(true));
+  W next;
+  if (!opt.Run(current.data(), current.size(), &next) || !tools.Validate(next))
+    return false;
+  current = std::move(next);
+  return true;
+}
 inline bool transform(const W &original, W &current, Report &report,
                       bool use_uniform, bool use_immutable, bool use_mutable) {
   spvtools::SpirvTools tools(SPV_ENV_VULKAN_1_3);
   if (!tools.Validate(original))
     return false;
-  auto &u = report.u;
-  auto &s = report.s;
-  auto &m = report.m;
   current = original;
-  if (use_uniform)
-    for (unsigned i = 0; i < 64; i++) {
-      W next;
-      uniform_copy::Report r;
-      if (!uniform_copy::optimize(current.data(), current.size(), next, r))
-        break;
-      if (!tools.Validate(next))
-        return false;
-      current = std::move(next);
-      u.loops += r.loops;
-      u.arrays += r.arrays;
-      u.cells += r.cells;
-      u.reads += r.reads;
-    }
-  if (use_immutable) {
-    W next;
-    if (small_array::run(current.data(), current.size(), next, s)) {
-      if (!tools.Validate(next))
-        return false;
-      current = std::move(next);
-    }
-  }
-  if (use_mutable) {
-    for (unsigned i = 0; i < 64; i++) {
-      uniform_copy::Module module;
-      if (!module.parse(current.data(), current.size()))
-        return false;
-      W next;
-      if (!mutable_array::one(module, next, m))
-        break;
-      if (!tools.Validate(next))
-        return false;
-      current = std::move(next);
-    }
-    if (m.arrays) {
-      spvtools::Optimizer opt(SPV_ENV_VULKAN_1_3);
-      opt.RegisterPass(spvtools::CreateSSARewritePass());
-      opt.RegisterPass(spvtools::CreateAggressiveDCEPass(true));
-      W next;
-      if (!opt.Run(current.data(), current.size(), &next) ||
-          !tools.Validate(next))
-        return false;
-      current = std::move(next);
-    }
-  }
-  if (!tools.Validate(current))
+  if (use_uniform && !apply_uniform(current, report.u, tools))
     return false;
-  return true;
+  if (use_immutable && !apply_immutable(current, report.s, tools))
+    return false;
+  if (use_mutable && !apply_mutable(current, report.m, tools, SPV_ENV_VULKAN_1_3))
+    return false;
+  return tools.Validate(current);
 }
 // Static screening only: no architecture-independent GPU latency claim.
 struct Cost {
   bool valid = false;
-  size_t words = 0, instructions = 0, loops = 0, loads = 0, stores = 0,
-         accesses = 0, local_arrays = 0;
+  size_t words = 0;
+  size_t instructions = 0;
+  size_t loops = 0;
+  size_t loads = 0;
+  size_t stores = 0;
+  size_t accesses = 0;
+  size_t local_arrays = 0;
 };
 inline Cost cost(const W &words) {
   Cost c;
