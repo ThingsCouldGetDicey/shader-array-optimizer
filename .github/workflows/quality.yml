@@ -1,0 +1,29 @@
+name: Linux quality
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: quality-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  quality:
+    name: Linux quality gate
+    runs-on: ubuntu-24.04
+    container: archlinux:base-devel
+    timeout-minutes: 25
+    steps:
+      - name: Install native Linux build and lint dependencies
+        run: |
+          pacman -Syu --noconfirm --needed git cmake ninja gcc clang python ruff shellcheck actionlint python-jsonschema python-yaml curl spirv-tools spirv-headers glslang vulkan-headers vulkan-icd-loader vulkan-swrast openssl sqlite python-pillow
+      - name: Checkout
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - name: Fetch official CodeRabbit configuration schema
+        run: curl --fail --silent --show-error --location --retry 2 --max-time 30 https://coderabbit.ai/integrations/schema.v2.json -o /tmp/coderabbit-schema.json
+      - name: Lint, compile, analyse and test
+        run: python scripts/quality_gate.py --build-dir build-quality --coderabbit-schema /tmp/coderabbit-schema.json

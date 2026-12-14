@@ -4,3 +4,5 @@ build/
 *.csv
 
 build-universal/
+
+build-quality/

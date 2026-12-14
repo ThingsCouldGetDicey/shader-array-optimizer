@@ -1,0 +1,74 @@
+# yaml-language-server: $schema=https://coderabbit.ai/integrations/schema.v2.json
+language: en-GB
+enable_free_tier: true
+tone_instructions: "Prioritise concrete correctness, measured performance, safety and maintainability. Explain actionable findings and the evidence needed to resolve them."
+reviews:
+  profile: assertive
+  auto_approvals:
+    enabled: true
+    approve_on_skipped_review: false
+    allow_author_approval: false
+  commit_status: true
+  fail_commit_status: true
+  review_progress: true
+  review_status: true
+  high_level_summary: true
+  poem: false
+  auto_review:
+    enabled: true
+    auto_incremental_review: true
+    auto_pause_after_reviewed_commits: 0
+    drafts: false
+    base_branches: ["main"]
+  path_instructions:
+    - path: "src/**"
+      instructions: >-
+        Review C++17 compatibility, SPIR-V legality and preservation of defined
+        semantics, floating-point and memory semantics, integer overflow,
+        object ownership, Vulkan dispatch/lifetime/concurrency and fallback.
+        Reject game-specific allowlists, unchecked cache identity, and
+        unqualified runtime substitution. Distinguish static cost heuristics
+        from actual hardware profitability. Require appropriate negative tests.
+    - path: "tests/**"
+      instructions: >-
+        Demand non-vacuous independent oracles, negative controls, deterministic
+        fixtures, explicit target and device identity, and failure propagation.
+        Do not accept weakened assertions, omitted cases or skipped required
+        tests. A software Vulkan pass is not physical hardware qualification.
+    - path: "bench/**"
+      instructions: >-
+        Check paired replay/timing provenance, complete resource and output
+        equivalence, contention guards, exact context identity, bounded storage
+        and tail regression checks. Do not infer real-game FPS or universal
+        profitability from synthetic fixtures.
+    - path: "scripts/**"
+      instructions: >-
+        Require fail-closed quality gates, explicit argument handling, exact
+        commit identity, least privilege, safe user-level install and rollback,
+        preservation of unrelated configuration, and no secrets/private paths.
+    - path: ".github/**"
+      instructions: >-
+        Check least-privilege workflow permissions, pinned action revisions,
+        untrusted pull request isolation, actual lint/build/test execution,
+        no required-check skipping and no admin or merge-gate bypass.
+    - path: "**/*.md"
+      instructions: >-
+        Check claims against reproducible evidence and the existing roadmap.
+        Keep experimental/audit-only and qualified activation distinct.
+        Preserve Linux-only scope and disclose unverified hardware and APIs.
+  merge_risk_instructions: >-
+    Shader substitution, compiler semantics, driver or loader lifetime, cache
+    correctness, installation and merge policy changes are high-risk if
+    independent verification is missing. A green static analyser is not a
+    substitute for correctness or performance evidence.
+  tools:
+    clang:
+      enabled: true
+    ruff:
+      enabled: true
+    shellcheck:
+      enabled: true
+    actionlint:
+      enabled: true
+chat:
+  auto_reply: true

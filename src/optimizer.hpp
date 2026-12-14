@@ -72,7 +72,8 @@ inline bool transform(const W &original, W &current, Report &report,
     return false;
   if (use_immutable && !apply_immutable(current, report.s, tools))
     return false;
-  if (use_mutable && !apply_mutable(current, report.m, tools, SPV_ENV_VULKAN_1_3))
+  if (use_mutable &&
+      !apply_mutable(current, report.m, tools, SPV_ENV_VULKAN_1_3))
     return false;
   return tools.Validate(current);
 }
