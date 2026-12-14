@@ -236,3 +236,47 @@ class MergeArchitectureControls(unittest.TestCase):
                 ),
             )
         )
+
+    def test_shared_head_distinguishes_other_pr_from_ambiguous_run(self):
+        from scripts.merge_ready import select_pr_quality
+
+        head = "a" * 40
+        pr = {"number": 3, "headRefOid": head, "baseRefName": "main"}
+
+        def check(i):
+            return {
+                "id": i,
+                "name": "Linux quality gate",
+                "app": {"slug": "github-actions"},
+                "head_sha": head,
+                "check_suite": {"id": i},
+            }
+
+        def association(number, base):
+            return {"number": number, "head": {"sha": head}, "base": {"ref": base}}
+
+        def run(i, prs):
+            return {
+                "id": i,
+                "path": ".github/workflows/quality.yml",
+                "event": "pull_request",
+                "head_sha": head,
+                "check_suite_id": i,
+                "pull_requests": prs,
+            }
+
+        runs = {1: run(1, [association(3, "main")]), 2: run(2, [association(4, "other")])}
+
+        def lookup(c):
+            return runs[c["id"]]
+
+        self.assertEqual(select_pr_quality(pr, [check(1), check(2)], lookup)[0]["id"], 1)
+        for ambiguous in (
+            [],
+            [association(3, "other")],
+            [{"number": 4, "head": {"sha": head}}],
+            [association(3, "main"), association(3, "other")],
+        ):
+            runs[2] = run(2, ambiguous)
+            with self.subTest(ambiguous=ambiguous), self.assertRaises(ValueError):
+                select_pr_quality(pr, [check(1), check(2)], lookup)

@@ -234,16 +234,36 @@ def select_pr_quality(pr, checks, lookup):
             continue
         if run.get("event") != "pull_request":
             raise ValueError("Unexpected quality run event")
-        # A newer PR run for this head, but a different PR or base, is
-        # not evidence for this PR. Refuse ambiguous identity rather
-        # than silently accepting an older result.
-        if not any(
-            p.get("number") == pr["number"]
-            and (p.get("head") or {}).get("sha") == pr["headRefOid"]
-            and (p.get("base") or {}).get("ref") == pr["baseRefName"]
-            for p in run.get("pull_requests", [])
-        ):
-            raise ValueError("Quality run is not bound to this PR and base")
+        # Skip only conclusively identified other PRs. Unknown or inconsistent
+        # associations, including a retargeted copy of this PR, fail closed.
+        associated = run.get("pull_requests")
+        if not isinstance(associated, list) or not associated:
+            raise ValueError("Missing PR-run association")
+        identities = set()
+        for item in associated:
+            if not isinstance(item, dict):
+                raise ValueError("Invalid PR-run association")
+            number = item.get("number")
+            base = item.get("base") or {}
+            head = item.get("head") or {}
+            if (
+                type(number) is not int
+                or number <= 0
+                or not isinstance(base, dict)
+                or not isinstance(base.get("ref"), str)
+                or not base["ref"]
+                or not isinstance(head, dict)
+                or head.get("sha") != pr["headRefOid"]
+            ):
+                raise ValueError("Ambiguous PR-run association")
+            identities.add((number, base["ref"]))
+        current = (pr["number"], pr["baseRefName"])
+        if current not in identities:
+            if any(number == pr["number"] for number, _ in identities):
+                raise ValueError("Quality run records a different base for this PR")
+            continue
+        if any(number == pr["number"] and base != pr["baseRefName"] for number, base in identities):
+            raise ValueError("Conflicting base identity for this PR")
         return check, run
     raise ValueError("Missing verified PR-triggered hosted quality check")
 
