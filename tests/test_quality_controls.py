@@ -280,3 +280,46 @@ class MergeArchitectureControls(unittest.TestCase):
             runs[2] = run(2, ambiguous)
             with self.subTest(ambiguous=ambiguous), self.assertRaises(ValueError):
                 select_pr_quality(pr, [check(1), check(2)], lookup)
+
+    def test_suite_scoped_inventory_reaches_older_required_check(self):
+        from scripts.merge_ready import read_check_inventory
+
+        head = "a" * 40
+        app = {"slug": "github-actions"}
+        suites = [
+            {"id": i, "head_sha": head, "app": {"slug": "unrelated"}} for i in range(2, 1003)
+        ] + [{"id": 1, "head_sha": head, "app": app}]
+        run = {
+            "id": 10,
+            "head_sha": head,
+            "check_suite": {"id": 1},
+            "app": app,
+            "name": "Linux quality gate",
+        }
+
+        def fetch(endpoint):
+            if "/commits/" in endpoint:
+                self.assertIn("/check-suites?", endpoint)
+                return [
+                    {"total_count": len(suites), "check_suites": suites[i : i + 100]}
+                    for i in range(0, len(suites), 100)
+                ]
+            self.assertIn("/check-suites/1/check-runs?filter=all", endpoint)
+            return [{"total_count": 1, "check_runs": [run]}]
+
+        self.assertEqual(read_check_inventory(head, fetch), [run])
+
+        def truncated(endpoint):
+            result = fetch(endpoint)
+            return result[:-1] if "/commits/" in endpoint else result
+
+        with self.assertRaises(ValueError):
+            read_check_inventory(head, truncated)
+
+        def wrong_suite(endpoint):
+            if "/commits/" in endpoint:
+                return fetch(endpoint)
+            return [{"total_count": 1, "check_runs": [{**run, "check_suite": {"id": 2}}]}]
+
+        with self.assertRaises(ValueError):
+            read_check_inventory(head, wrong_suite)

@@ -26,6 +26,63 @@ def pages(endpoint):
     return gh("api", "--paginate", "--slurp", endpoint)
 
 
+def complete_inventory(endpoint, key, fetch_pages):
+    """Reject pagination gaps, inconsistent totals and duplicated identities."""
+    expected = None
+    inventory = {}
+    for page in fetch_pages(endpoint):
+        total = page.get("total_count")
+        rows = page.get(key)
+        if type(total) is not int or total < 0 or not isinstance(rows, list):
+            raise ValueError("Invalid GitHub check inventory")
+        if expected is not None and expected != total:
+            raise ValueError("GitHub check inventory changed during pagination")
+        expected = total
+        for row in rows:
+            ident = row.get("id")
+            if type(ident) is not int or ident <= 0 or ident in inventory:
+                raise ValueError("Duplicate or invalid GitHub check identity")
+            inventory[ident] = row
+    if expected is None or len(inventory) != expected:
+        raise ValueError("Incomplete GitHub check inventory; readiness cannot be established")
+    return list(inventory.values())
+
+
+def read_check_inventory(head, fetch_pages=pages):
+    """Enumerate suites first, avoiding the commit check-run suite limit."""
+    if not re.fullmatch(r"[a-f0-9]{40}", head):
+        raise ValueError("Invalid commit identity")
+    endpoint = f"repos/{REPO}/commits/{head}/check-suites?per_page=100"
+    suites = complete_inventory(endpoint, "check_suites", fetch_pages)
+    inventory = {}
+    for suite in suites:
+        if suite.get("head_sha") != head:
+            raise ValueError("Check suite head mismatch")
+        app = (suite.get("app") or {}).get("slug")
+        if app not in REQUIRED.values():
+            continue
+        ident = suite["id"]
+        runs = complete_inventory(
+            f"repos/{REPO}/check-suites/{ident}/check-runs?filter=all&per_page=100",
+            "check_runs",
+            fetch_pages,
+        )
+        for run in runs:
+            if (
+                run.get("head_sha") != head
+                or (run.get("check_suite") or {}).get("id") != ident
+                or (run.get("app") or {}).get("slug") != app
+                or run["id"] in inventory
+            ):
+                raise ValueError("Check run provenance mismatch")
+            inventory[run["id"]] = run
+    # Detect suites added or removed while their runs were being read.
+    again = complete_inventory(endpoint, "check_suites", fetch_pages)
+    if {row["id"]: row for row in suites} != {row["id"]: row for row in again}:
+        raise ValueError("GitHub check suites changed during inspection")
+    return list(inventory.values())
+
+
 def pr_problems(pr):
     problems = []
     if not pr.get("headRefOid") or pr.get("state") != "OPEN" or pr.get("isDraft") is not False:
@@ -323,11 +380,11 @@ def main():
     )
     pr = gh("pr", "view", str(args.number), "-R", REPO, "--json", fields)
     head = pr["headRefOid"]
-    checks = [
-        check
-        for page in pages(f"repos/{REPO}/commits/{head}/check-runs?per_page=100")
-        for check in page["check_runs"]
-    ]
+    try:
+        checks = read_check_inventory(head)
+    except (ValueError, subprocess.CalledProcessError, subprocess.TimeoutExpired) as exc:
+        print("BLOCKED: Complete check inventory could not be established:", type(exc).__name__)
+        return 1
     reviews = [
         review
         for page in pages(f"repos/{REPO}/pulls/{args.number}/reviews?per_page=100")
