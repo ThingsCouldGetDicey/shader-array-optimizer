@@ -78,8 +78,45 @@ def read_check_inventory(head, fetch_pages=pages):
             inventory[run["id"]] = run
     # Detect suites added or removed while their runs were being read.
     again = complete_inventory(endpoint, "check_suites", fetch_pages)
-    if {row["id"]: row for row in suites} != {row["id"]: row for row in again}:
+
+    def suite_identities(rows):
+        return {
+            row["id"]: (row.get("head_sha"), (row.get("app") or {}).get("slug")) for row in rows
+        }
+
+    if suite_identities(suites) != suite_identities(again):
         raise ValueError("GitHub check suites changed during inspection")
+    for suite in again:
+        app = (suite.get("app") or {}).get("slug")
+        if app not in REQUIRED.values():
+            continue
+        ident = suite["id"]
+        runs = complete_inventory(
+            f"repos/{REPO}/check-suites/{ident}/check-runs?filter=all&per_page=100",
+            "check_runs",
+            fetch_pages,
+        )
+        prior = {
+            run["id"]: run
+            for run in inventory.values()
+            if (run.get("check_suite") or {}).get("id") == ident
+        }
+
+        def relevant(run):
+            return (
+                run.get("head_sha"),
+                (run.get("app") or {}).get("slug"),
+                (run.get("check_suite") or {}).get("id"),
+                run.get("name"),
+                run.get("status"),
+                run.get("conclusion"),
+                run.get("details_url"),
+            )
+
+        if {run["id"]: relevant(run) for run in runs} != {
+            key: relevant(run) for key, run in prior.items()
+        }:
+            raise ValueError("Required check evidence changed during inspection")
     return list(inventory.values())
 
 

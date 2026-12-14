@@ -323,3 +323,45 @@ class MergeArchitectureControls(unittest.TestCase):
 
         with self.assertRaises(ValueError):
             read_check_inventory(head, wrong_suite)
+
+    def test_suite_metadata_changes_do_not_hide_required_evidence_changes(self):
+        from scripts.merge_ready import read_check_inventory
+
+        head = "a" * 40
+        app = {"slug": "github-actions"}
+        required = {"id": 1, "head_sha": head, "app": app, "status": "completed"}
+        other = {"id": 2, "head_sha": head, "app": {"slug": "unrelated"}, "status": "queued"}
+        run = {
+            "id": 10,
+            "head_sha": head,
+            "app": app,
+            "check_suite": {"id": 1},
+            "name": "Linux quality gate",
+            "status": "completed",
+            "conclusion": "success",
+        }
+
+        def collect(membership_change=False, evidence_change=False):
+            count = {"suite": 0, "runs": 0}
+
+            def fetch(endpoint):
+                if "/commits/" in endpoint:
+                    count["suite"] += 1
+                    rows = [required, other]
+                    if count["suite"] == 2:
+                        rows = [required, {**other, "status": "completed"}]
+                        if membership_change:
+                            rows.pop()
+                    return [{"total_count": len(rows), "check_suites": rows}]
+                count["runs"] += 1
+                result = run
+                if count["runs"] == 2 and evidence_change:
+                    result = {**run, "conclusion": "failure"}
+                return [{"total_count": 1, "check_runs": [result]}]
+
+            return read_check_inventory(head, fetch)
+
+        self.assertEqual(collect(), [run])
+        for kwargs in ({"membership_change": True}, {"evidence_change": True}):
+            with self.subTest(kwargs=kwargs), self.assertRaises(ValueError):
+                collect(**kwargs)
