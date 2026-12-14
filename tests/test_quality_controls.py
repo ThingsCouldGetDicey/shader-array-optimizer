@@ -138,3 +138,48 @@ class MergeArchitectureControls(unittest.TestCase):
         self.assertTrue(quality_run_problems(pr, check, bad, jobs))
         jobs[0]["steps"].pop()
         self.assertTrue(quality_run_problems(pr, check, run, jobs))
+
+    def test_select_pr_run_ignores_verified_manual_not_failed_pr(self):
+        from scripts.merge_ready import quality_run_problems, select_pr_quality
+
+        head = "a" * 40
+        pr = {"number": 3, "headRefOid": head, "baseRefName": "main"}
+
+        def check(i):
+            return {
+                "id": i,
+                "head_sha": head,
+                "name": "Linux quality gate",
+                "app": {"slug": "github-actions"},
+                "check_suite": {"id": i},
+            }
+
+        def run(i, event):
+            return {
+                "id": i,
+                "path": ".github/workflows/quality.yml",
+                "head_sha": head,
+                "check_suite_id": i,
+                "event": event,
+                "status": "completed",
+                "conclusion": "success",
+                "pull_requests": [{"number": 3, "head": {"sha": head}, "base": {"ref": "main"}}],
+            }
+
+        runs = {1: run(1, "pull_request"), 2: run(2, "workflow_dispatch")}
+
+        def lookup(c):
+            return runs[c["id"]]
+
+        selected, evidence = select_pr_quality(pr, [check(1), check(2)], lookup)
+        self.assertEqual(selected["id"], 1)
+        self.assertEqual(evidence["event"], "pull_request")
+        runs[3] = {**run(3, "pull_request"), "conclusion": "failure"}
+        selected, evidence = select_pr_quality(pr, [check(1), check(2), check(3)], lookup)
+        self.assertEqual(selected["id"], 3)
+        self.assertTrue(quality_run_problems(pr, selected, evidence, []))
+        runs[4] = {**run(4, "workflow_dispatch"), "check_suite_id": 999}
+        with self.assertRaises(ValueError):
+            select_pr_quality(pr, [check(1), check(4)], lookup)
+        with self.assertRaises(ValueError):
+            select_pr_quality(pr, [check(2)], lookup)

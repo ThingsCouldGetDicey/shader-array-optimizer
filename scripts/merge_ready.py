@@ -198,7 +198,23 @@ def quality_run_problems(pr, check, run, jobs):
     return []
 
 
-def hosted_quality_problems(pr, checks):
+def quality_check_run(check):
+    # Parse only the exact repository's normal GitHub Actions URL.
+    match = re.fullmatch(
+        rf"https://github\.com/{re.escape(REPO)}/actions/runs/([0-9]+)/job/([0-9]+)",
+        check.get("details_url") or "",
+    )
+    if not match or int(match[2]) != check["id"]:
+        raise ValueError("Quality check lacks matching Actions run provenance")
+    run_id = int(match[1])
+    run = gh("api", f"repos/{REPO}/actions/runs/{run_id}")
+    if run.get("id") != run_id:
+        raise ValueError("Unexpected Actions run identity")
+    return run
+
+
+def select_pr_quality(pr, checks, lookup):
+    """Select the newest verified PR-run identity, never fall back after failure."""
     matching = [
         c
         for c in checks
@@ -206,25 +222,42 @@ def hosted_quality_problems(pr, checks):
         and (c.get("app") or {}).get("slug") == "github-actions"
         and c.get("head_sha") == pr["headRefOid"]
     ]
-    if not matching:
-        return ["Missing hosted quality check"]
-    check = max(matching, key=lambda c: c["id"])
-    # Extract an ID only from the exact repository's normal GitHub Actions URL.
-    match = re.fullmatch(
-        rf"https://github\.com/{re.escape(REPO)}/actions/runs/([0-9]+)/job/([0-9]+)",
-        check.get("details_url") or "",
-    )
-    if not match or int(match[2]) != check["id"]:
-        return ["Quality check lacks matching Actions run provenance"]
-    run_id = int(match[1])
-    run = gh("api", f"repos/{REPO}/actions/runs/{run_id}")
+    for check in sorted(matching, key=lambda c: c["id"], reverse=True):
+        run = lookup(check)
+        if (
+            run.get("path") != QUALITY_PATH
+            or run.get("head_sha") != pr["headRefOid"]
+            or run.get("check_suite_id") != (check.get("check_suite") or {}).get("id")
+        ):
+            raise ValueError("Unexpected quality check provenance")
+        if run.get("event") in ("workflow_dispatch", "push"):
+            continue
+        if run.get("event") != "pull_request":
+            raise ValueError("Unexpected quality run event")
+        # A newer PR run for this head, but a different PR or base, is
+        # not evidence for this PR. Refuse ambiguous identity rather
+        # than silently accepting an older result.
+        if not any(
+            p.get("number") == pr["number"]
+            and (p.get("head") or {}).get("sha") == pr["headRefOid"]
+            and (p.get("base") or {}).get("ref") == pr["baseRefName"]
+            for p in run.get("pull_requests", [])
+        ):
+            raise ValueError("Quality run is not bound to this PR and base")
+        return check, run
+    raise ValueError("Missing verified PR-triggered hosted quality check")
+
+
+def hosted_quality_problems(pr, checks):
+    try:
+        check, run = select_pr_quality(pr, checks, quality_check_run)
+    except ValueError as exc:
+        return [str(exc)]
     jobs = [
         j
-        for page in pages(f"repos/{REPO}/actions/runs/{run_id}/jobs?per_page=100")
+        for page in pages(f"repos/{REPO}/actions/runs/{run['id']}/jobs?per_page=100")
         for j in page["jobs"]
     ]
-    if run.get("id") != run_id:
-        return ["Unexpected Actions run identity"]
     return quality_run_problems(pr, check, run, jobs)
 
 
