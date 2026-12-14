@@ -248,17 +248,32 @@ def select_pr_quality(pr, checks, lookup):
     raise ValueError("Missing verified PR-triggered hosted quality check")
 
 
-def hosted_quality_problems(pr, checks):
+def hosted_quality_evidence(pr, checks):
     try:
         check, run = select_pr_quality(pr, checks, quality_check_run)
     except ValueError as exc:
-        return [str(exc)]
+        return None, [str(exc)]
     jobs = [
         j
         for page in pages(f"repos/{REPO}/actions/runs/{run['id']}/jobs?per_page=100")
         for j in page["jobs"]
     ]
-    return quality_run_problems(pr, check, run, jobs)
+    problems = quality_run_problems(pr, check, run, jobs)
+    return (None if problems else check), problems
+
+
+def pr_check_inventory(checks, verified_linux_check):
+    """Keep other required checks intact and use only PR-specific Linux evidence."""
+    result = [
+        c
+        for c in checks
+        if not (
+            c.get("name") == LINUX_GATE and (c.get("app") or {}).get("slug") == "github-actions"
+        )
+    ]
+    if verified_linux_check is not None:
+        result.append(verified_linux_check)
+    return result
 
 
 def automatic_merge_blockers():
@@ -299,7 +314,9 @@ def main():
         for review in page
     ]
     threads = read_threads(args.number, head)
-    problems = evaluate(pr, checks, reviews, threads)
+    verified_linux_check, hosted_problems = hosted_quality_evidence(pr, checks)
+    problems = evaluate(pr, pr_check_inventory(checks, verified_linux_check), reviews, threads)
+    problems += hosted_problems
     try:
         protection = gh("api", f"repos/{REPO}/branches/main/protection")
     except subprocess.CalledProcessError:
@@ -308,7 +325,6 @@ def main():
         )
     else:
         problems += protection_problems(protection)
-    problems += hosted_quality_problems(pr, checks)
     # Re-read identity and review state after the multi-request preflight.
     current = gh("pr", "view", str(args.number), "-R", REPO, "--json", fields)
     if current != pr:

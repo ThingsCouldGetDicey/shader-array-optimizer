@@ -39,8 +39,24 @@ names. Keep the checkout on a volume with adequate free space. The gate accepts 
 
 Supply --header-dir if the SPIRV-Headers include directory is nonstandard.
 Use the same command in CI and locally; failures are not downgraded to warnings.
+A PR can change its own source, build scripts and tests; run its gate only in
+an isolated unprivileged build environment without GitHub credentials or
+unrelated private data. Do not use a privileged maintainer environment to
+execute code from an untrusted PR.
 
 ## CLI readiness and merge
+
+**Trust boundary:** never run PR-controlled repository code under a privileged
+GitHub credential. Perform the readiness read from a separate, trusted copy of
+the verifier at a specific maintainer-reviewed revision, outside the PR
+checkout, using only the necessary read permissions. Until the first verifier
+revision has been independently reviewed and admitted as trusted, have the
+authorised administrator inspect the required GitHub checks and protection
+directly in GitHub rather than running the PR's verifier. Inspect changes to
+the verifier independently before updating that trusted copy. Do not use
+the PR's own configuration or a credential stored in its worktree.
+
+From the trusted verifier directory:
 
     python scripts/merge_ready.py 3
 

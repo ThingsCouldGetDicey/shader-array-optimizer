@@ -36,6 +36,7 @@ REQUIRED_IDS |= {
         "test_protection_must_enforce_required_policy",
         "test_workflow_identity_and_steps_required",
         "test_select_pr_run_ignores_verified_manual_not_failed_pr",
+        "test_verified_pr_check_is_used_by_required_evaluator",
     )
 }
 

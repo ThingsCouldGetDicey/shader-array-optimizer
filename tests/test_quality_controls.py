@@ -177,9 +177,62 @@ class MergeArchitectureControls(unittest.TestCase):
         runs[3] = {**run(3, "pull_request"), "conclusion": "failure"}
         selected, evidence = select_pr_quality(pr, [check(1), check(2), check(3)], lookup)
         self.assertEqual(selected["id"], 3)
-        self.assertTrue(quality_run_problems(pr, selected, evidence, []))
+        jobs = [
+            {
+                "id": 3,
+                "head_sha": head,
+                "status": "completed",
+                "conclusion": "success",
+                "steps": [
+                    {"name": name, "status": "completed", "conclusion": "success"}
+                    for name in (
+                        "Install native Linux build and lint dependencies",
+                        "Checkout",
+                        "Trust only this checkout in the container",
+                        "Lint, compile, analyse and test",
+                    )
+                ],
+            }
+        ]
+        self.assertFalse(
+            quality_run_problems(pr, selected, {**evidence, "conclusion": "success"}, jobs)
+        )
+        self.assertTrue(quality_run_problems(pr, selected, evidence, jobs))
         runs[4] = {**run(4, "workflow_dispatch"), "check_suite_id": 999}
         with self.assertRaises(ValueError):
             select_pr_quality(pr, [check(1), check(4)], lookup)
         with self.assertRaises(ValueError):
             select_pr_quality(pr, [check(2)], lookup)
+
+    def test_verified_pr_check_is_used_by_required_evaluator(self):
+        from scripts.merge_ready import check_problems, pr_check_inventory
+
+        head = "a" * 40
+        linux = {
+            "name": "Linux quality gate",
+            "app": {"slug": "github-actions"},
+            "head_sha": head,
+            "status": "completed",
+            "conclusion": "success",
+            "id": 1,
+        }
+        newer_manual = {**linux, "id": 4, "conclusion": "failure"}
+        sonar = {
+            **linux,
+            "id": 2,
+            "name": "SonarCloud Code Analysis",
+            "app": {"slug": "sonarqubecloud"},
+        }
+        rabbit = {**linux, "id": 3, "name": "CodeRabbit", "app": {"slug": "coderabbitai"}}
+        all_checks = [linux, newer_manual, sonar, rabbit]
+        self.assertTrue(check_problems(head, all_checks))
+        self.assertEqual(check_problems(head, pr_check_inventory(all_checks, linux)), [])
+        self.assertTrue(check_problems(head, pr_check_inventory(all_checks, None)))
+        self.assertTrue(
+            check_problems(
+                head,
+                pr_check_inventory(
+                    [linux, newer_manual, {**sonar, "conclusion": "failure"}, rabbit], linux
+                ),
+            )
+        )
