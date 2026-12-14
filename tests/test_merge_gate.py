@@ -3,9 +3,14 @@
 import copy
 import unittest
 
-from scripts.merge_ready import REQUIRED, evaluate
+from scripts.merge_ready import evaluate
 
 HEAD = "a" * 40
+EXPECTED_CHECKS = {
+    "Linux quality gate": "github-actions",
+    "SonarCloud Code Analysis": "sonarqubecloud",
+    "CodeRabbit": "coderabbitai",
+}
 
 
 class MergeGateTests(unittest.TestCase):
@@ -29,7 +34,7 @@ class MergeGateTests(unittest.TestCase):
                 "status": "completed",
                 "conclusion": "success",
             }
-            for i, (name, app) in enumerate(REQUIRED.items(), start=1)
+            for i, (name, app) in enumerate(EXPECTED_CHECKS.items(), start=1)
         ]
         self.approval = {
             "id": 1,
@@ -96,10 +101,16 @@ class MergeGateTests(unittest.TestCase):
         self.assertTrue(self.gate())
 
     def test_missing_or_skipped_required_check_blocks_merge(self):
-        self.checks[0]["conclusion"] = "skipped"
-        self.assertTrue(self.gate())
-        self.checks.pop(0)
-        self.assertTrue(self.gate())
+        original = copy.deepcopy(self.checks)
+        for name in EXPECTED_CHECKS:
+            for conclusion in (None, "skipped", "failure"):
+                with self.subTest(name=name, conclusion=conclusion):
+                    self.checks = copy.deepcopy(original)
+                    if conclusion is None:
+                        self.checks = [c for c in self.checks if c["name"] != name]
+                    else:
+                        next(c for c in self.checks if c["name"] == name)["conclusion"] = conclusion
+                    self.assertTrue(self.gate())
 
 
 if __name__ == "__main__":

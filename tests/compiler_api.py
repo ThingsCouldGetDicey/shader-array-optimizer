@@ -1,7 +1,11 @@
 import ctypes as c
 import json
 import pathlib
+import subprocess
 import sys
+import tempfile
+
+from cost_oracle import cost, improves
 
 lib = c.CDLL(sys.argv[1])
 folder = pathlib.Path(sys.argv[2])
@@ -31,12 +35,19 @@ for row in fixtures:
     status = lib.shader_opt_candidate_v1(buf, len(buf), c.byref(out), c.byref(n))
     try:
         if row["changed"]:
-            assert (
-                status == 1
-                and bool(out)
-                and n.value * 4 == len(expected)
-                and c.string_at(out, n.value * 4) == expected
-            ), src
+            assert status == 1 and bool(out) and 5 <= n.value <= 4 * 1024 * 1024, src
+            actual = c.string_at(out, n.value * 4)
+            assert actual != data and improves(cost(actual), cost(data)), src
+            with tempfile.TemporaryDirectory(dir=folder) as d:
+                path = pathlib.Path(d) / "abi.spv"
+                path.write_bytes(actual)
+                subprocess.run(
+                    ["spirv-val", "--target-env", "vulkan1.3", str(path)],
+                    check=True,
+                    capture_output=True,
+                    timeout=30,
+                )
+            assert actual == expected, "additional CLI/ABI consistency check"
         else:
             assert status == 0 and not out and n.value == 0, src
         assert bytes(buf) == data

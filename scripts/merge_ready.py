@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
-"""Check an exact PR head, require genuine CodeRabbit approval, and optionally merge."""
+"""Report review readiness; refuse unsafe unattended merge transitions."""
 
 import argparse
 import json
+import re
 import subprocess
 import sys
 
@@ -128,10 +129,122 @@ def read_threads(number, head):
         cursor = next_cursor
 
 
+PROTECTED_CHECKS = {
+    ("Linux quality gate", 15368),
+    ("SonarCloud Code Analysis", 12526),
+    ("CodeRabbit", 347564),
+}
+QUALITY_PATH = ".github/workflows/quality.yml"
+QUALITY_STEPS = {
+    "Install native Linux build and lint dependencies",
+    "Checkout",
+    "Trust only this checkout in the container",
+    "Lint, compile, analyse and test",
+}
+
+
+def protection_problems(protection):
+    status = protection.get("required_status_checks") or {}
+    checks = {(c.get("context"), c.get("app_id")) for c in status.get("checks", [])}
+    review = protection.get("required_pull_request_reviews") or {}
+    if (
+        not PROTECTED_CHECKS.issubset(checks)
+        or status.get("strict") is not True
+        or review.get("dismiss_stale_reviews") is not True
+        or review.get("required_approving_review_count", 0) < 1
+        or (protection.get("required_conversation_resolution") or {}).get("enabled") is not True
+        or (protection.get("enforce_admins") or {}).get("enabled") is not True
+    ):
+        return ["Required GitHub branch protection is missing or weakened"]
+    return []
+
+
+def quality_run_problems(pr, check, run, jobs):
+    """Bind hosted evidence to its actual workflow and run; not independent policy."""
+    head = pr["headRefOid"]
+    matching_pr = any(
+        p.get("number") == pr["number"]
+        and (p.get("head") or {}).get("sha") == head
+        and (p.get("base") or {}).get("ref") == "main"
+        for p in run.get("pull_requests", [])
+    )
+    if (
+        run.get("path") != QUALITY_PATH
+        or run.get("event") != "pull_request"
+        or run.get("head_sha") != head
+        or run.get("status") != "completed"
+        or run.get("conclusion") != "success"
+        or run.get("check_suite_id") != (check.get("check_suite") or {}).get("id")
+        or not matching_pr
+    ):
+        return ["Hosted quality run does not match the expected PR, workflow and head"]
+    matching = [j for j in jobs if j.get("id") == check.get("id")]
+    if len(matching) != 1:
+        return ["Missing or ambiguous quality job"]
+    job = matching[0]
+    steps = {
+        step.get("name")
+        for step in job.get("steps", [])
+        if step.get("status") == "completed" and step.get("conclusion") == "success"
+    }
+    if (
+        job.get("head_sha") != head
+        or job.get("status") != "completed"
+        or job.get("conclusion") != "success"
+        or not QUALITY_STEPS.issubset(steps)
+    ):
+        return ["Expected hosted quality job steps did not complete successfully"]
+    return []
+
+
+def hosted_quality_problems(pr, checks):
+    matching = [
+        c
+        for c in checks
+        if c.get("name") == "Linux quality gate"
+        and (c.get("app") or {}).get("slug") == "github-actions"
+        and c.get("head_sha") == pr["headRefOid"]
+    ]
+    if not matching:
+        return ["Missing hosted quality check"]
+    check = max(matching, key=lambda c: c["id"])
+    # Extract an ID only from the exact repository's normal GitHub Actions URL.
+    match = re.fullmatch(
+        rf"https://github\.com/{re.escape(REPO)}/actions/runs/([0-9]+)/job/([0-9]+)",
+        check.get("details_url") or "",
+    )
+    if not match or int(match[2]) != check["id"]:
+        return ["Quality check lacks matching Actions run provenance"]
+    run_id = int(match[1])
+    run = gh("api", f"repos/{REPO}/actions/runs/{run_id}")
+    jobs = [
+        j
+        for page in pages(f"repos/{REPO}/actions/runs/{run_id}/jobs?per_page=100")
+        for j in page["jobs"]
+    ]
+    if run.get("id") != run_id:
+        return ["Unexpected Actions run identity"]
+    return quality_run_problems(pr, check, run, jobs)
+
+
+def automatic_merge_blockers():
+    # GitHub's head-match merge API has no atomic expected-base or
+    # required-specific-reviewer parameter. A PR can also edit its own CI.
+    # Do not present a local snapshot as server-enforced independent policy.
+    return [
+        "Unattended merge disabled: independently governed quality execution "
+        "and atomic destination/specific-review enforcement are not established."
+    ]
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("number", type=int)
-    parser.add_argument("--merge", action="store_true", help="Merge only if all gates pass")
+    parser.add_argument(
+        "--merge",
+        action="store_true",
+        help="Check whether unattended merge is supported (currently fail closed)",
+    )
     args = parser.parse_args()
     if args.number <= 0:
         parser.error("PR number must be positive")
@@ -153,35 +266,22 @@ def main():
     ]
     threads = read_threads(args.number, head)
     problems = evaluate(pr, checks, reviews, threads)
+    protection = gh("api", f"repos/{REPO}/branches/main/protection")
+    problems += protection_problems(protection)
+    problems += hosted_quality_problems(pr, checks)
+    # Re-read identity and review state after the multi-request preflight.
+    current = gh("pr", "view", str(args.number), "-R", REPO, "--json", fields)
+    if current != pr:
+        problems.append("PR state changed during readiness inspection; recheck")
     print(f"PR #{args.number}: {head}")
+    if args.merge:
+        problems += automatic_merge_blockers()
     if problems:
         for problem in problems:
             print("BLOCKED:", problem)
         return 1
-    print("All required checks, current-head CodeRabbit approval and review threads verified.")
-    if args.merge:
-        # No admin bypass; GitHub must atomically accept this exact head.
-        subprocess.run(
-            [
-                "gh",
-                "pr",
-                "merge",
-                str(args.number),
-                "-R",
-                REPO,
-                "--squash",
-                "--match-head-commit",
-                head,
-            ],
-            check=True,
-            timeout=60,
-        )
-        merged = gh(
-            "pr", "view", str(args.number), "-R", REPO, "--json", "state,mergedAt,mergeCommit"
-        )
-        if merged["state"] != "MERGED" or not merged.get("mergeCommit"):
-            raise RuntimeError("Merge not yet verified; reconcile before retry")
-        print(json.dumps(merged, indent=2))
+    print("Observed review, hosted workflow and branch protection checks passed.")
+    print("Advisory only: independent quality-policy and native merge constraints require review.")
     return 0
 
 

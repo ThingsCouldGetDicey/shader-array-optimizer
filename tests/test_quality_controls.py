@@ -1,0 +1,140 @@
+import io
+import pathlib
+import tempfile
+import unittest
+
+from cost_oracle import improves
+
+from scripts.quality_gate import verify_ctest
+from scripts.run_controls import Result, identities, verify_result
+
+
+class QualityControls(unittest.TestCase):
+    def test_cost_equal_and_tradeoff_reject(self):
+        base = (10, 10, 10, 10, 10, 10, 10)
+        self.assertFalse(improves(base, base))
+        for i in range(7):
+            better = list(base)
+            better[i] -= 1
+            self.assertTrue(improves(tuple(better), base))
+            better[(i + 1) % 7] += 1
+            self.assertFalse(improves(tuple(better), base))
+
+    def test_ctest_disabled_and_missing_status_reject(self):
+        with tempfile.TemporaryDirectory() as d:
+            p = pathlib.Path(d) / "tests.xml"
+            for attr in ('status="disabled"', "", 'status="notrun"'):
+                p.write_text(f'<testsuite><testcase name="a" {attr}/></testsuite>')
+                with self.assertRaises(RuntimeError):
+                    verify_ctest(p, {"a"})
+            p.write_text('<testsuite><testcase name="a" status="run"/></testsuite>')
+            self.assertEqual(verify_ctest(p, {"a"}), 1)
+
+    def test_python_skip_and_missing_reject(self):
+        class Probe(unittest.TestCase):
+            def test_good(self):
+                pass
+
+            @unittest.skip("negative control")
+            def test_skip(self):
+                pass
+
+        suite = unittest.defaultTestLoader.loadTestsFromTestCase(Probe)
+        ids = list(identities(suite))
+        result = unittest.TextTestRunner(stream=io.StringIO(), resultclass=Result).run(suite)
+        self.assertFalse(verify_result(result, ids, set(ids)))
+        self.assertFalse(verify_result(result, ids, {"absent"}))
+        suite = unittest.TestSuite([Probe("test_good")])
+        ids = list(identities(suite))
+        result = unittest.TextTestRunner(stream=io.StringIO(), resultclass=Result).run(suite)
+        self.assertTrue(verify_result(result, ids, set(ids)))
+
+
+class MergeArchitectureControls(unittest.TestCase):
+    def test_unsafe_automatic_merge_is_blocked(self):
+        from scripts.merge_ready import automatic_merge_blockers
+
+        self.assertTrue(automatic_merge_blockers())
+
+    def test_protection_must_enforce_required_policy(self):
+        import copy
+
+        from scripts.merge_ready import protection_problems
+
+        protection = {
+            "required_status_checks": {
+                "strict": True,
+                "checks": [
+                    {"context": "Linux quality gate", "app_id": 15368},
+                    {"context": "SonarCloud Code Analysis", "app_id": 12526},
+                    {"context": "CodeRabbit", "app_id": 347564},
+                ],
+            },
+            "required_pull_request_reviews": {
+                "dismiss_stale_reviews": True,
+                "required_approving_review_count": 1,
+            },
+            "required_conversation_resolution": {"enabled": True},
+            "enforce_admins": {"enabled": True},
+        }
+        self.assertFalse(protection_problems(protection))
+        for section, key in [
+            ("required_status_checks", "strict"),
+            ("required_pull_request_reviews", "dismiss_stale_reviews"),
+            ("required_conversation_resolution", "enabled"),
+            ("enforce_admins", "enabled"),
+        ]:
+            changed = copy.deepcopy(protection)
+            changed[section][key] = False
+            self.assertTrue(protection_problems(changed))
+        protection["required_status_checks"]["checks"].pop()
+        self.assertTrue(protection_problems(protection))
+
+    def test_workflow_identity_and_steps_required(self):
+        import copy
+
+        from scripts.merge_ready import quality_run_problems
+
+        head = "a" * 40
+        pr = {"number": 3, "headRefOid": head}
+        check = {"id": 12, "check_suite": {"id": 13}}
+        run = {
+            "path": ".github/workflows/quality.yml",
+            "event": "pull_request",
+            "head_sha": head,
+            "status": "completed",
+            "conclusion": "success",
+            "check_suite_id": 13,
+            "pull_requests": [{"number": 3, "head": {"sha": head}, "base": {"ref": "main"}}],
+        }
+        jobs = [
+            {
+                "id": 12,
+                "head_sha": head,
+                "status": "completed",
+                "conclusion": "success",
+                "steps": [
+                    {"name": name, "status": "completed", "conclusion": "success"}
+                    for name in (
+                        "Install native Linux build and lint dependencies",
+                        "Checkout",
+                        "Trust only this checkout in the container",
+                        "Lint, compile, analyse and test",
+                    )
+                ],
+            }
+        ]
+        self.assertFalse(quality_run_problems(pr, check, run, jobs))
+        for field, value in (
+            ("path", ".github/workflows/other.yml"),
+            ("event", "push"),
+            ("head_sha", "b" * 40),
+            ("check_suite_id", 99),
+        ):
+            altered = {**run, field: value}
+            self.assertTrue(quality_run_problems(pr, check, altered, jobs))
+        bad = copy.deepcopy(run)
+        bad["pull_requests"][0]["base"]["ref"] = "other"
+        self.assertTrue(quality_run_problems(pr, check, bad, jobs))
+        jobs[0]["steps"].pop()
+        self.assertTrue(quality_run_problems(pr, check, run, jobs))

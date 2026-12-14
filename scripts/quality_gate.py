@@ -172,6 +172,8 @@ def verify_ctest(report, expected):
     names = [case.get("name") for case in cases]
     if not expected.issubset(names) or len(names) != len(set(names)):
         raise RuntimeError("missing or duplicate required CTest results")
+    if any(case.get("status") != "run" for case in cases):
+        raise RuntimeError("CTest case did not execute")
     if any(case.find(tag) is not None for case in cases for tag in ("failure", "error", "skipped")):
         raise RuntimeError("failed or skipped CTest result")
     return len(cases)
@@ -191,7 +193,7 @@ def regressions(build, runtime):
         report,
     )
     cases = verify_ctest(report, expected)
-    run(sys.executable, "-m", "unittest", "discover", "-s", "tests", "-p", "test_*.py")
+    run(sys.executable, "-m", "scripts.run_controls")
     return cases
 
 

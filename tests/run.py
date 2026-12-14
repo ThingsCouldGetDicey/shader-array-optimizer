@@ -5,6 +5,8 @@ import pathlib
 import subprocess
 import sys
 
+from cost_oracle import cost, improves
+
 exe, folder, assembler, validator, glslang = sys.argv[1:]
 root = pathlib.Path(__file__).resolve().parent / "fixtures"
 out = pathlib.Path(folder)
@@ -72,11 +74,16 @@ for entry in results:
         src = out / (group + "-" + pathlib.Path(entry["fixture"]).stem + ".spv")
     auto, dst = transform(src, "auto")
     assert auto["changed"] == entry["result"]["changed"], (entry, auto)
-    assert dst.stat().st_size <= src.stat().st_size
+    if auto["changed"]:
+        assert improves(cost(dst.read_bytes()), cost(src.read_bytes())), (entry, auto)
+    else:
+        assert dst.read_bytes() == src.read_bytes()
     first = dst.read_bytes()
     _, again = transform(src, "auto")
     assert again.read_bytes() == first
-    auto_fixtures.append({"source": src.name, "candidate": dst.name, "changed": auto["changed"]})
+    auto_fixtures.append(
+        {"source": src.name, "candidate": dst.name, "changed": entry["result"]["changed"]}
+    )
 print(len(results), "automatic selection and determinism cases passed")
 # Non-destructive output contract.
 src = out / "mutable-updates.spv"

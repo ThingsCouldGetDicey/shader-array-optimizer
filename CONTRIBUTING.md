@@ -22,7 +22,7 @@ a passing static analysis result as prototype completion.
    are not applicable to this language baseline.
 4. Re-request review on the final head, resolve all review threads, and verify
    the current-head Linux quality gate, SonarCloud and CodeRabbit checks.
-   Use the CLI merge gate, never an admin/force merge. CodeRabbit's successful
+   Use the CLI readiness check; never an admin/force merge. CodeRabbit's successful
    status alone is insufficient because a skipped review may also report
    success. A real current-head bot approval is required.
 5. Verify the merged state and merge commit, reconcile the research branch
@@ -40,16 +40,22 @@ names. Keep the checkout on a volume with adequate free space. The gate accepts 
 Supply --header-dir if the SPIRV-Headers include directory is nonstandard.
 Use the same command in CI and locally; failures are not downgraded to warnings.
 
-## CLI merge
+## CLI readiness and merge
 
     python scripts/merge_ready.py 3
-    python scripts/merge_ready.py 3 --merge
 
-Replace 3 with the actual PR number. The first invocation only reports
-readiness. The second uses GitHub CLI's exact-head squash merge, without
-administrator bypass. If CodeRabbit has not been authorised, its actual
-approval is absent, checks are pending or review threads are unresolved,
-the command refuses the merge. Do not manufacture approvals or status checks.
+Replace 3 with the actual PR number. The CLI checks review and check provenance,
+the exact Actions workflow/run and completed job steps, and live branch protection.
+This is advisory: a PR may modify its own workflow or gate, so the check is not
+independent proof of policy execution. Policy changes must be independently
+reviewed, including the actual test and lint invocation. GitHub enforces its
+configured branch rules at merge time, but its head-match merge API does not bind
+the expected destination or require a particular bot's approval atomically.
+Consequently the --merge option fails closed; it never submits a merge.
+Use the native GitHub PR interface only after a maintainer verifies the intended
+base, policy, current approval, and checks. Do not bypass branch protection.
+Unattended merge needs an independently governed quality workflow and a native
+merge mechanism enforcing the required base and review identity at decision time.
 
 Do not publish private paths, raw game shader captures, private telemetry,
 personal identifiers or tokens. Do not enable unqualified runtime substitution.
