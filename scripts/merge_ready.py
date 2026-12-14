@@ -267,8 +267,14 @@ def main():
     ]
     threads = read_threads(args.number, head)
     problems = evaluate(pr, checks, reviews, threads)
-    protection = gh("api", f"repos/{REPO}/branches/main/protection")
-    problems += protection_problems(protection)
+    try:
+        protection = gh("api", f"repos/{REPO}/branches/main/protection")
+    except subprocess.CalledProcessError:
+        problems.append(
+            "Branch protection could not be read; authorised administrator verification required"
+        )
+    else:
+        problems += protection_problems(protection)
     problems += hosted_quality_problems(pr, checks)
     # Re-read identity and review state after the multi-request preflight.
     current = gh("pr", "view", str(args.number), "-R", REPO, "--json", fields)

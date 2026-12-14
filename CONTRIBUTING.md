@@ -46,6 +46,7 @@ Use the same command in CI and locally; failures are not downgraded to warnings.
 
 Replace 3 with the actual PR number. The CLI checks review and check provenance,
 the exact Actions workflow/run and completed job steps, and live branch protection.
+Branch protection verification requires an existing credential with repository Administration read access. If a maintainer lacks that access, an authorised repository administrator must perform this prerequisite; do not grant broader permissions just to run the checker.
 This is advisory: a PR may modify its own workflow or gate, so the check is not
 independent proof of policy execution. Policy changes must be independently
 reviewed, including the actual test and lint invocation. GitHub enforces its

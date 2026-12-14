@@ -43,11 +43,11 @@ class QualityControls(unittest.TestCase):
         ids = list(identities(suite))
         result = unittest.TextTestRunner(stream=io.StringIO(), resultclass=Result).run(suite)
         self.assertFalse(verify_result(result, ids, set(ids)))
-        self.assertFalse(verify_result(result, ids, {"absent"}))
         suite = unittest.TestSuite([Probe("test_good")])
         ids = list(identities(suite))
         result = unittest.TextTestRunner(stream=io.StringIO(), resultclass=Result).run(suite)
         self.assertTrue(verify_result(result, ids, set(ids)))
+        self.assertFalse(verify_result(result, ids, {"absent"}))
 
 
 class MergeArchitectureControls(unittest.TestCase):

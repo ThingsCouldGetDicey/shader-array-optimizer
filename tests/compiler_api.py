@@ -9,6 +9,7 @@ from cost_oracle import cost, improves
 
 lib = c.CDLL(sys.argv[1])
 folder = pathlib.Path(sys.argv[2])
+validator = sys.argv[3]
 u = c.c_uint32
 ptr = c.POINTER(u)
 lib.shader_opt_candidate_v1.argtypes = [ptr, c.c_size_t, c.POINTER(ptr), c.POINTER(c.c_size_t)]
@@ -42,7 +43,7 @@ for row in fixtures:
                 path = pathlib.Path(d) / "abi.spv"
                 path.write_bytes(actual)
                 subprocess.run(
-                    ["spirv-val", "--target-env", "vulkan1.3", str(path)],
+                    [validator, "--target-env", "vulkan1.3", str(path)],
                     check=True,
                     capture_output=True,
                     timeout=30,
