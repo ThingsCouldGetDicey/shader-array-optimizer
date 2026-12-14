@@ -31,6 +31,7 @@ for name,flags in [('mutable-updates',[]),('mutable-partial',['-DPARTIAL'])]:
  assert r['mutable_arrays']==2,(name,r)
  results.append({'fixture':name,'mode':'mutable','result':r})
 # Automatic selection is shader-content driven; negative cases remain unchanged.
+auto_fixtures=[]
 for entry in results:
  if entry['mode']=='mutable': src=out/(entry['fixture']+'.spv')
  else:
@@ -42,6 +43,7 @@ for entry in results:
  first=dst.read_bytes()
  _,again=transform(src,'auto')
  assert again.read_bytes()==first
+ auto_fixtures.append({"source":src.name,"candidate":dst.name,"changed":auto["changed"]})
 print(len(results),'automatic selection and determinism cases passed')
 # Non-destructive output contract.
 src=out/'mutable-updates.spv';original=src.read_bytes()
@@ -49,3 +51,4 @@ r=subprocess.run([exe,'all',str(src),str(src)],capture_output=True,timeout=30)
 assert r.returncode!=0 and src.read_bytes()==original
 print(len(results),'synthetic positive/negative structural regression cases passed; overwrite rejection passed')
 (out/'results.json').write_text(json.dumps(results,indent=2)+'\n')
+(out/'auto-fixtures.json').write_text(json.dumps(auto_fixtures,indent=2)+'\n')

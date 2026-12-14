@@ -37,5 +37,6 @@ if(BUILD_TESTING)
     "${CMAKE_CURRENT_SOURCE_DIR}/tests/run.py" "$<TARGET_FILE:shader-array-opt>"
     "${CMAKE_CURRENT_BINARY_DIR}/fixtures" "${SPIRV_AS}" "${SPIRV_VAL}" "${GLSLANG_VALIDATOR}")
   add_test(NAME compiler_api COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/tests/compiler_api.py" "$<TARGET_FILE:shader-opt-compiler>" "${CMAKE_CURRENT_BINARY_DIR}/fixtures")
-  set_tests_properties(compiler_api PROPERTIES DEPENDS structural_regression)
+  set_tests_properties(structural_regression PROPERTIES FIXTURES_SETUP automatic_shaders)
+  set_tests_properties(compiler_api PROPERTIES FIXTURES_REQUIRED automatic_shaders)
 endif()
