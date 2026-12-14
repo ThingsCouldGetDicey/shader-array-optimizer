@@ -6,19 +6,97 @@ import json
 import pathlib
 import shutil
 import subprocess
+import sys
 import xml.etree.ElementTree as ET
 
 import jsonschema
 import yaml
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
+BUILD_DIRECTORIES = {
+    "build": ROOT / "build",
+    "build-quality": ROOT / "build-quality",
+    "build-universal": ROOT / "build-universal",
+}
+SCHEMA_URL = "https://coderabbit.ai/integrations/schema.v2.json"
+CORE_TESTS = {"structural_regression", "compiler_api"}
+RUNTIME_TESTS = {
+    "alternatives",
+    "compare_qualified",
+    "device_policy",
+    "drm_telemetry",
+    "installed_audit_cpu",
+    "pipeline_smoke_cpu",
+    "profitability_policy",
+    "replay_coverage",
+}
 
 
 def run(*args, capture=False):
     cmd = [str(arg) for arg in args]
     print("+", " ".join(cmd), flush=True)
-    result = subprocess.run(cmd, cwd=ROOT, check=True, text=True, capture_output=capture)
+    result = subprocess.run(cmd, cwd=ROOT, check=False, text=True, capture_output=capture)
+    if result.returncode:
+        if capture:
+            print(result.stderr, file=sys.stderr)
+        raise subprocess.CalledProcessError(result.returncode, cmd)
     return result.stdout if capture else None
+
+
+def build_directory(name):
+    """Use only named, direct, non-symlink build directories in this checkout."""
+    if name not in BUILD_DIRECTORIES:
+        raise ValueError("unknown build directory")
+    build = BUILD_DIRECTORIES[name]
+    if build.is_symlink() or build.resolve() != build or build.parent != ROOT:
+        raise ValueError("build directory must be a direct non-symlink checkout child")
+    build.mkdir(exist_ok=True)
+    return build
+
+
+def output_file(build, name):
+    if name not in {"coderabbit-schema.json", "compile_commands.json", "quality-tests.xml"}:
+        raise ValueError("unexpected quality gate file")
+    target = build / name
+    if target.is_symlink() or target.resolve().parent != build:
+        raise ValueError("unexpected quality gate file location")
+    return target
+
+
+def read_json(path):
+    if not path.is_file() or path.stat().st_size > 16 * 1024 * 1024:
+        raise ValueError("missing or oversized generated JSON")
+    try:
+        return json.loads(path.read_text())
+    except (UnicodeError, json.JSONDecodeError):
+        raise ValueError("invalid generated JSON") from None
+
+
+def validate_config(build):
+    schema_file = output_file(build, "coderabbit-schema.json")
+    run(
+        "curl",
+        "--fail",
+        "--silent",
+        "--show-error",
+        "--location",
+        "--proto",
+        "=https",
+        "--proto-redir",
+        "=https",
+        "--retry",
+        "2",
+        "--max-time",
+        "30",
+        "--max-filesize",
+        "16777216",
+        SCHEMA_URL,
+        "-o",
+        schema_file,
+    )
+    config = yaml.safe_load((ROOT / ".coderabbit.yaml").read_text())
+    jsonschema.validate(config, read_json(schema_file))
+    print("CodeRabbit configuration schema: passed", flush=True)
 
 
 def tracked_files():
@@ -38,32 +116,7 @@ def shell_source(path):
     return False
 
 
-def main():
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--build-dir", required=True, type=pathlib.Path)
-    parser.add_argument("--coderabbit-schema", required=True, type=pathlib.Path)
-    parser.add_argument("--header-dir", type=pathlib.Path)
-    args = parser.parse_args()
-    build = args.build_dir.resolve()
-    if build == ROOT or ROOT.is_relative_to(build):
-        parser.error("use a dedicated out-of-source build directory")
-    for tool in (
-        "cmake",
-        "ctest",
-        "git",
-        "clang-format",
-        "clang-tidy",
-        "ruff",
-        "shellcheck",
-        "actionlint",
-    ):
-        if shutil.which(tool) is None:
-            raise RuntimeError(f"required tool not installed: {tool}")
-
-    config = yaml.safe_load((ROOT / ".coderabbit.yaml").read_text())
-    schema = json.loads(args.coderabbit_schema.read_text())
-    jsonschema.validate(config, schema)
-    print("CodeRabbit configuration schema: passed", flush=True)
+def lint_sources():
     files = tracked_files()
     cpp = [
         p
@@ -81,20 +134,28 @@ def main():
     if shell:
         run("shellcheck", *shell)
     run("actionlint")
+    return cpp
 
+
+def configure_and_build(build, header_dir, runtime):
     options = [
         "-DCMAKE_BUILD_TYPE=Release",
         "-DCMAKE_EXPORT_COMPILE_COMMANDS=ON",
         "-DBUILD_TESTING=ON",
         "-DBUILD_GPU_BENCHMARK=ON",
     ]
-    if "option(BUILD_VULKAN_LAYER " in (ROOT / "CMakeLists.txt").read_text():
+    if runtime:
         options += ["-DBUILD_VULKAN_LAYER=ON", "-DRUN_GPU_LAYER_TESTS=OFF"]
-    if args.header_dir:
-        options += [f"-DSPIRV_HEADER_DIR={args.header_dir.resolve()}"]
+    if header_dir:
+        if not (header_dir / "spirv.hpp").is_file():
+            raise ValueError("invalid SPIRV-Headers include directory")
+        options += [f"-DSPIRV_HEADER_DIR={header_dir.resolve()}"]
     run("cmake", "-S", ROOT, "-B", build, *options)
     run("cmake", "--build", build, "--parallel", "2")
-    entries = json.loads((build / "compile_commands.json").read_text())
+
+
+def analyse_cpp(build, cpp):
+    entries = read_json(output_file(build, "compile_commands.json"))
     units = set()
     for entry in entries:
         path = (pathlib.Path(entry["directory"]) / entry["file"]).resolve()
@@ -103,11 +164,22 @@ def main():
     if not units or ROOT / "src/compiler_api.cpp" not in units:
         raise RuntimeError("missing compiler translation units")
     run("clang-tidy", "-p", build, *sorted(units))
+    return len(units)
 
-    expected = {"structural_regression", "compiler_api"}
-    if "option(BUILD_VULKAN_LAYER " in (ROOT / "CMakeLists.txt").read_text():
-        expected |= {"pipeline_smoke_cpu", "installed_audit_cpu"}
-    report = build / "quality-tests.xml"
+
+def verify_ctest(report, expected):
+    cases = ET.parse(report).getroot().findall(".//testcase")
+    names = [case.get("name") for case in cases]
+    if not expected.issubset(names) or len(names) != len(set(names)):
+        raise RuntimeError("missing or duplicate required CTest results")
+    if any(case.find(tag) is not None for case in cases for tag in ("failure", "error", "skipped")):
+        raise RuntimeError("failed or skipped CTest result")
+    return len(cases)
+
+
+def regressions(build, runtime):
+    expected = CORE_TESTS | RUNTIME_TESTS if runtime else CORE_TESTS
+    report = output_file(build, "quality-tests.xml")
     report.unlink(missing_ok=True)
     run(
         "ctest",
@@ -118,15 +190,38 @@ def main():
         "--output-junit",
         report,
     )
-    cases = ET.parse(report).getroot().findall(".//testcase")
-    names = [case.get("name") for case in cases]
-    if not expected.issubset(names) or len(names) != len(set(names)):
-        raise RuntimeError(f"missing/duplicate required CTest results: {names}")
-    if any(case.find(tag) is not None for case in cases for tag in ("failure", "error", "skipped")):
-        raise RuntimeError("failed or skipped CTest result")
-    run("python", "-m", "unittest", "discover", "-s", "tests", "-p", "test_*.py")
+    cases = verify_ctest(report, expected)
+    run(sys.executable, "-m", "unittest", "discover", "-s", "tests", "-p", "test_*.py")
+    return cases
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--build-dir", required=True, choices=BUILD_DIRECTORIES)
+    parser.add_argument("--header-dir", type=pathlib.Path)
+    args = parser.parse_args()
+    build = build_directory(args.build_dir)
+    for tool in (
+        "cmake",
+        "ctest",
+        "git",
+        "clang-format",
+        "clang-tidy",
+        "ruff",
+        "shellcheck",
+        "actionlint",
+        "curl",
+    ):
+        if shutil.which(tool) is None:
+            raise RuntimeError(f"required tool not installed: {tool}")
+    validate_config(build)
+    cpp = lint_sources()
+    runtime = "option(BUILD_VULKAN_LAYER " in (ROOT / "CMakeLists.txt").read_text()
+    configure_and_build(build, args.header_dir, runtime)
+    units = analyse_cpp(build, cpp)
+    cases = regressions(build, runtime)
     run("git", "diff", "--check", "HEAD")
-    print(f"Quality gate passed: {len(units)} C++ translation units, {len(cases)} CTest suites")
+    print(f"Quality gate passed: {units} C++ translation units, {cases} CTest suites")
 
 
 if __name__ == "__main__":

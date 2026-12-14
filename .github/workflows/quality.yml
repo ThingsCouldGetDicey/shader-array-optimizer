@@ -23,7 +23,7 @@ jobs:
         uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with:
           persist-credentials: false
-      - name: Fetch official CodeRabbit configuration schema
-        run: curl --fail --silent --show-error --location --retry 2 --max-time 30 https://coderabbit.ai/integrations/schema.v2.json -o /tmp/coderabbit-schema.json
+      - name: Trust only this checkout in the container
+        run: git config --global --add safe.directory "$GITHUB_WORKSPACE"
       - name: Lint, compile, analyse and test
-        run: python scripts/quality_gate.py --build-dir build-quality --coderabbit-schema /tmp/coderabbit-schema.json
+        run: python scripts/quality_gate.py --build-dir build-quality

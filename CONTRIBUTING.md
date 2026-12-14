@@ -33,10 +33,9 @@ a passing static analysis result as prototype completion.
 Install the native build/test dependencies listed in README, plus clang
 (including clang-format and clang-tidy), Ruff, ShellCheck, actionlint, Python
 PyYAML and jsonschema. The GitHub Actions workflow lists the Arch Linux package
-names. Use a dedicated build directory on a volume with adequate free space.
+names. Keep the checkout on a volume with adequate free space. The gate accepts only the dedicated build, build-quality, or build-universal directories in that checkout. It fetches the official schema using HTTPS-only transport.
 
-    curl -fsSL https://coderabbit.ai/integrations/schema.v2.json -o /tmp/coderabbit-schema.json
-    python scripts/quality_gate.py --build-dir build-quality --coderabbit-schema /tmp/coderabbit-schema.json
+    python scripts/quality_gate.py --build-dir build-quality
 
 Supply --header-dir if the SPIRV-Headers include directory is nonstandard.
 Use the same command in CI and locally; failures are not downgraded to warnings.

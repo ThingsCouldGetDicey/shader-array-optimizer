@@ -24,11 +24,9 @@ def pages(endpoint):
     return gh("api", "--paginate", "--slurp", endpoint)
 
 
-def evaluate(pr, checks, reviews, threads):
-    """Return blocking reasons. Missing/stale/skipped evidence is not success."""
+def pr_problems(pr):
     problems = []
-    head = pr.get("headRefOid")
-    if not head or pr.get("state") != "OPEN" or pr.get("isDraft") is not False:
+    if not pr.get("headRefOid") or pr.get("state") != "OPEN" or pr.get("isDraft") is not False:
         problems.append("PR must be open, non-draft and identify its head")
     if pr.get("baseRefName") != "main":
         problems.append("PR must target main")
@@ -36,7 +34,11 @@ def evaluate(pr, checks, reviews, threads):
         problems.append("GitHub does not report a clean merge")
     if pr.get("reviewDecision") in ("CHANGES_REQUESTED", "REVIEW_REQUIRED"):
         problems.append("GitHub review requirements are outstanding")
+    return problems
 
+
+def check_problems(head, checks):
+    problems = []
     for name, app in REQUIRED.items():
         matches = [
             check
@@ -52,9 +54,12 @@ def evaluate(pr, checks, reviews, threads):
             or latest.get("conclusion") != "success"
         ):
             problems.append(f"Missing or unsuccessful current-head check: {name}")
+    return problems
 
-    # A successful CodeRabbit check alone is insufficient: a skipped or
-    # rate-limited review can report success. Require an actual bot approval.
+
+def review_problems(head, reviews, threads):
+    problems = []
+    # Skipped or rate-limited reviews can report successful checks.
     rabbit = [
         review
         for review in reviews
@@ -63,22 +68,39 @@ def evaluate(pr, checks, reviews, threads):
         and (review.get("user") or {}).get("type") == "Bot"
         and review.get("state") in ("APPROVED", "CHANGES_REQUESTED", "DISMISSED")
     ]
-    latest_review = max(rabbit, key=lambda review: review["id"], default=None)
-    if latest_review is None or latest_review.get("state") != "APPROVED":
+    latest = max(rabbit, key=lambda review: review["id"], default=None)
+    if latest is None or latest.get("state") != "APPROVED":
         problems.append("No current-head CodeRabbit approval")
     if any(thread.get("isResolved") is not True for thread in threads):
         problems.append("Unresolved review threads")
-    # Also respect other checks; don't ignore a failed optional job.
-    for check in pr.get("statusCheckRollup", []):
+    return problems
+
+
+def rollup_problems(rollup):
+    problems = []
+    for check in rollup:
         state = check.get("state")
-        status = check.get("status")
-        conclusion = check.get("conclusion")
         if state is not None:
             if state != "SUCCESS":
                 problems.append(f"Outstanding status: {check.get('context', 'unknown')}")
-        elif status != "COMPLETED" or conclusion not in ("SUCCESS", "SKIPPED", "NEUTRAL"):
+        elif check.get("status") != "COMPLETED" or check.get("conclusion") not in (
+            "SUCCESS",
+            "SKIPPED",
+            "NEUTRAL",
+        ):
             problems.append(f"Outstanding check: {check.get('name', 'unknown')}")
     return problems
+
+
+def evaluate(pr, checks, reviews, threads):
+    """Return blocking reasons. Missing/stale/skipped evidence is not success."""
+    head = pr.get("headRefOid")
+    return (
+        pr_problems(pr)
+        + check_problems(head, checks)
+        + review_problems(head, reviews, threads)
+        + rollup_problems(pr.get("statusCheckRollup", []))
+    )
 
 
 def read_threads(number, head):
