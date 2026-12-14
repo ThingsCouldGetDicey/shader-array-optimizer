@@ -1,0 +1,17 @@
+## Objective
+Linux only: a reversible, game-independent shader optimisation prototype for native Vulkan and Direct3D 8–11 (DXVK) / 12 (VKD3D-Proton) on Linux. OpenGL via Zink or a Linux-native compiler is a follow-on pathway. Windows and macOS ports are explicitly out of scope. The objective is to make Linux gaming more attractive across distributions, not just on one gaming setup. Transform by mathematical semantics, never game names or fixed shader hashes.
+
+## Acceptance ledger
+- [ ] M1 — Reusable transformations: independent mathematical oracles, differential tests, defined floating-point/memory semantics and conservative unsupported-IR rejection.
+- [ ] M2 — Linux compiler integration: Vulkan module, inline module, shader object and pipeline lifecycles; DXVK D3D8/9/10/11 and VKD3D D3D12 integration, including 32-bit where applicable. No per-game patches.
+- [ ] M3 — Hardware adaptation: capabilities and backend evidence; software Vulkan and RTX tests; explicitly track external AMD/Intel/other-generation physical qualification.
+- [ ] M4 — Correctness: graphics, compute, ray tracing, descriptors/heaps, specialization, synchronization, queries; independent oracles and deliberate negative controls; unsupported paths pass through.
+- [ ] M5 — Profitability: paired timings, tail latency, compile cost and regression rejection; no static-instruction-count-only activation.
+- [ ] M6 — Cache: complete context identity, bounded storage, atomic persistence, concurrency, driver/optimizer invalidation and fallback.
+- [ ] M7 — Linux installation: distro-neutral reversible user-level installation; audit by default, explicit opt-in qualified substitution, launcher/Steam compatibility, disable/uninstall. No kernel changes or anti-cheat bypass.
+- [ ] M8 — Gameplay: matched settings/scenes across multiple titles and API pathways; visuals, frame-time distribution and overhead; anonymised results and authentic rights-cleared screenshots. Original Phantom Blade Zero telemetry remains observational.
+- [ ] M9 — Functioning prototype: reproducible build, tests, documented supported subset, clean release/rollback, in-scope PR review and licensing/dependency compliance.
+- [ ] M10 — Linux distribution packaging: first Arch/CachyOS/Manjaro via a tested PKGBUILD and eventual AUR submission (account/maintainer permissions required); Debian/Ubuntu/Mint .deb, Fedora/openSUSE RPM via appropriate distinct distro builds, and documented portable installation for other distributions including immutable systems. Test package install/update/remove and multiarch loader paths; use distro CI or clean containers when physical systems unavailable. Explore Nix and Flatpak/Steam runtime integration where feasible, without claiming unsupported sandbox compatibility. Publish packages only after license, release, and repository requirements are met.
+
+## Scope and evidence
+Milestones require concrete tests, documented evidence and review. A functioning prototype may support a bounded, tested subset while remaining game-independent by design. Never claim every game or architecture is qualified. Packaging support means verified installation and loader discovery, not automatic hardware qualification. No personal identifiers, private paths, proprietary shader modules, raw captures or raw logs in public assets. Keep the original local technical ledger and its evidence intact; use this issue for public milestone progress. Submit ready PRs in reviewable slices, respond to review and CI, and keep unresolved requirements visible. No Windows/macOS development.
