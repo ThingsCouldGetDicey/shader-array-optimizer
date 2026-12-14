@@ -27,4 +27,6 @@ extern "C" int shader_opt_candidate_v1(const uint32_t *input, size_t word_count,
     return 0;
   }
 }
-extern "C" void shader_opt_free_v1(uint32_t *output) { delete[] output; }
+extern "C" void shader_opt_free_v1(uint32_t *output) {
+  std::unique_ptr<uint32_t[]> owned(output);
+}

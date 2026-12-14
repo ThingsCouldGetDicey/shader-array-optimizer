@@ -8,8 +8,9 @@ import subprocess
 import sys
 
 REPO = "ThingsCouldGetDicey/shader-array-optimizer"
+LINUX_GATE = "Linux quality gate"
 REQUIRED = {
-    "Linux quality gate": "github-actions",
+    LINUX_GATE: "github-actions",
     "SonarCloud Code Analysis": "sonarqubecloud",
     "CodeRabbit": "coderabbitai",
 }
@@ -130,7 +131,7 @@ def read_threads(number, head):
 
 
 PROTECTED_CHECKS = {
-    ("Linux quality gate", 15368),
+    (LINUX_GATE, 15368),
     ("SonarCloud Code Analysis", 12526),
     ("CodeRabbit", 347564),
 }
@@ -201,7 +202,7 @@ def hosted_quality_problems(pr, checks):
     matching = [
         c
         for c in checks
-        if c.get("name") == "Linux quality gate"
+        if c.get("name") == LINUX_GATE
         and (c.get("app") or {}).get("slug") == "github-actions"
         and c.get("head_sha") == pr["headRefOid"]
     ]
