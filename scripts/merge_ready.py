@@ -48,7 +48,7 @@ def complete_inventory(endpoint, key, fetch_pages):
     return list(inventory.values())
 
 
-def read_check_inventory(head, fetch_pages=pages):
+def read_check_inventory(head, fetch_pages=pages, *, pr=None, lookup=None):
     """Enumerate suites first, avoiding the commit check-run suite limit."""
     if not re.fullmatch(r"[a-f0-9]{40}", head):
         raise ValueError("Invalid commit identity")
@@ -108,8 +108,6 @@ def read_check_inventory(head, fetch_pages=pages):
                 (run.get("app") or {}).get("slug"),
                 (run.get("check_suite") or {}).get("id"),
                 run.get("name"),
-                run.get("status"),
-                run.get("conclusion"),
                 run.get("details_url"),
             )
 
@@ -117,6 +115,22 @@ def read_check_inventory(head, fetch_pages=pages):
             key: relevant(run) for key, run in prior.items()
         }:
             raise ValueError("Required check evidence changed during inspection")
+        for run in runs:
+            previous = prior[run["id"]]
+            if all(run.get(key) == previous.get(key) for key in ("status", "conclusion")):
+                continue
+            # Only status/conclusion may vary and only after proving the
+            # job cannot be selected by the same PR provenance predicate.
+            if (
+                pr is None
+                or pr.get("headRefOid") != head
+                or lookup is None
+                or app != "github-actions"
+                or run.get("name") != LINUX_GATE
+                or quality_applies(pr, run, lookup(run))
+            ):
+                raise ValueError("Required check evidence changed during inspection")
+            inventory[run["id"]] = run
     return list(inventory.values())
 
 
@@ -307,6 +321,51 @@ def quality_check_run(check):
     return run
 
 
+def quality_applies(pr, check, run):
+    """False only for a verified non-PR event or a different PR."""
+    if (
+        run.get("path") != QUALITY_PATH
+        or run.get("head_sha") != pr["headRefOid"]
+        or run.get("check_suite_id") != (check.get("check_suite") or {}).get("id")
+    ):
+        raise ValueError("Unexpected quality check provenance")
+    if run.get("event") in ("workflow_dispatch", "push"):
+        return False
+    if run.get("event") != "pull_request":
+        raise ValueError("Unexpected quality run event")
+    # Skip only conclusively identified other PRs. Unknown or inconsistent
+    # associations, including a retargeted copy of this PR, fail closed.
+    associated = run.get("pull_requests")
+    if not isinstance(associated, list) or not associated:
+        raise ValueError("Missing PR-run association")
+    identities = set()
+    for item in associated:
+        if not isinstance(item, dict):
+            raise ValueError("Invalid PR-run association")
+        number = item.get("number")
+        base = item.get("base") or {}
+        head = item.get("head") or {}
+        if (
+            type(number) is not int
+            or number <= 0
+            or not isinstance(base, dict)
+            or not isinstance(base.get("ref"), str)
+            or not base["ref"]
+            or not isinstance(head, dict)
+            or head.get("sha") != pr["headRefOid"]
+        ):
+            raise ValueError("Ambiguous PR-run association")
+        identities.add((number, base["ref"]))
+    current = (pr["number"], pr["baseRefName"])
+    if current not in identities:
+        if any(number == pr["number"] for number, _ in identities):
+            raise ValueError("Quality run records a different base for this PR")
+        return False
+    if any(number == pr["number"] and base != pr["baseRefName"] for number, base in identities):
+        raise ValueError("Conflicting base identity for this PR")
+    return True
+
+
 def select_pr_quality(pr, checks, lookup):
     """Select the newest verified PR-run identity, never fall back after failure."""
     matching = [
@@ -318,46 +377,8 @@ def select_pr_quality(pr, checks, lookup):
     ]
     for check in sorted(matching, key=lambda c: c["id"], reverse=True):
         run = lookup(check)
-        if (
-            run.get("path") != QUALITY_PATH
-            or run.get("head_sha") != pr["headRefOid"]
-            or run.get("check_suite_id") != (check.get("check_suite") or {}).get("id")
-        ):
-            raise ValueError("Unexpected quality check provenance")
-        if run.get("event") in ("workflow_dispatch", "push"):
+        if not quality_applies(pr, check, run):
             continue
-        if run.get("event") != "pull_request":
-            raise ValueError("Unexpected quality run event")
-        # Skip only conclusively identified other PRs. Unknown or inconsistent
-        # associations, including a retargeted copy of this PR, fail closed.
-        associated = run.get("pull_requests")
-        if not isinstance(associated, list) or not associated:
-            raise ValueError("Missing PR-run association")
-        identities = set()
-        for item in associated:
-            if not isinstance(item, dict):
-                raise ValueError("Invalid PR-run association")
-            number = item.get("number")
-            base = item.get("base") or {}
-            head = item.get("head") or {}
-            if (
-                type(number) is not int
-                or number <= 0
-                or not isinstance(base, dict)
-                or not isinstance(base.get("ref"), str)
-                or not base["ref"]
-                or not isinstance(head, dict)
-                or head.get("sha") != pr["headRefOid"]
-            ):
-                raise ValueError("Ambiguous PR-run association")
-            identities.add((number, base["ref"]))
-        current = (pr["number"], pr["baseRefName"])
-        if current not in identities:
-            if any(number == pr["number"] for number, _ in identities):
-                raise ValueError("Quality run records a different base for this PR")
-            continue
-        if any(number == pr["number"] and base != pr["baseRefName"] for number, base in identities):
-            raise ValueError("Conflicting base identity for this PR")
         return check, run
     raise ValueError("Missing verified PR-triggered hosted quality check")
 
@@ -418,7 +439,7 @@ def main():
     pr = gh("pr", "view", str(args.number), "-R", REPO, "--json", fields)
     head = pr["headRefOid"]
     try:
-        checks = read_check_inventory(head)
+        checks = read_check_inventory(head, pr=pr, lookup=quality_check_run)
     except (ValueError, subprocess.CalledProcessError, subprocess.TimeoutExpired) as exc:
         print("BLOCKED: Complete check inventory could not be established:", type(exc).__name__)
         return 1

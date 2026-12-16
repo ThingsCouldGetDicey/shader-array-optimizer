@@ -365,3 +365,46 @@ class MergeArchitectureControls(unittest.TestCase):
         for kwargs in ({"membership_change": True}, {"evidence_change": True}):
             with self.subTest(kwargs=kwargs), self.assertRaises(ValueError):
                 collect(**kwargs)
+
+    def test_only_proven_unrelated_run_progress_is_ignored(self):
+        from scripts.merge_ready import LINUX_GATE, QUALITY_PATH, read_check_inventory
+
+        head = "b" * 40
+        pr = {"number": 3, "baseRefName": "main", "headRefOid": head}
+        suite = {"id": 7, "head_sha": head, "app": {"slug": "github-actions"}}
+        job = {**suite, "id": 8, "check_suite": {"id": 7}, "name": LINUX_GATE, "status": "queued"}
+        action = {
+            "path": QUALITY_PATH,
+            "check_suite_id": 7,
+            "head_sha": head,
+            "event": "workflow_dispatch",
+        }
+
+        def collect(run, **changes):
+            reads = iter([job, {**job, "status": "completed", "conclusion": "failure", **changes}])
+
+            def fetch(endpoint):
+                if "/commits/" in endpoint:
+                    return [{"total_count": 1, "check_suites": [suite]}]
+                return [{"total_count": 1, "check_runs": [next(reads)]}]
+
+            return read_check_inventory(head, fetch, pr=pr, lookup=lambda check: run)
+
+        other = {"number": 4, "head": {"sha": head}, "base": {"ref": "main"}}
+        for event in ("workflow_dispatch", "push"):
+            self.assertEqual(len(collect({**action, "event": event})), 1)
+        self.assertEqual(
+            len(collect({**action, "event": "pull_request", "pull_requests": [other]})), 1
+        )
+        for override in (
+            {"head_sha": "c" * 40},
+            {"check_suite_id": 8},
+            {"path": "wrong"},
+            {"event": "unknown"},
+            {"event": "pull_request"},
+            {"event": "pull_request", "pull_requests": [{**other, "number": 3}]},
+        ):
+            with self.subTest(override=override), self.assertRaises(ValueError):
+                collect({**action, **override})
+        with self.assertRaises(ValueError):
+            collect(action, details_url="changed")

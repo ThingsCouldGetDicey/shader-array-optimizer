@@ -40,6 +40,7 @@ REQUIRED_IDS |= {
         "test_shared_head_distinguishes_other_pr_from_ambiguous_run",
         "test_suite_scoped_inventory_reaches_older_required_check",
         "test_suite_metadata_changes_do_not_hide_required_evidence_changes",
+        "test_only_proven_unrelated_run_progress_is_ignored",
     )
 }
 
