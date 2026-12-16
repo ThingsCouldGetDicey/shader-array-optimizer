@@ -408,27 +408,44 @@ def pr_check_inventory(checks, verified_linux_check):
     return result
 
 
+def unique_urls(rows, field):
+    """Match only unambiguous rows in each independently collected inventory."""
+    found = {}
+    for row in rows:
+        url = row.get(field)
+        if url:
+            found[url] = None if url in found else row
+    return found
+
+
+def is_linux_rollup(row):
+    return (
+        row.get("__typename") == "CheckRun"
+        and row.get("name") == LINUX_GATE
+        and row.get("workflowName") == "Linux quality"
+        and "state" not in row
+    )
+
+
 def scoped_rollup(pr, checks):
     """Retain the identity of unrelated jobs while ignoring only their progress."""
     rollup = pr.get("statusCheckRollup", [])
+    by_url = unique_urls(checks, "details_url")
+    by_row = unique_urls(rollup, "detailsUrl")
     considered, unrelated = [], []
     for row in rollup:
         url = row.get("detailsUrl")
+        check = by_url.get(url)
         if (
-            row.get("__typename") == "CheckRun"
-            and row.get("name") == LINUX_GATE
-            and row.get("workflowName") == "Linux quality"
-            and url
-            and sum(c.get("detailsUrl") == url for c in rollup) == 1
+            check
+            and by_row.get(url) is row
+            and is_linux_rollup(row)
+            and unrelated_quality_job(pr["headRefOid"], pr, quality_check_run, check)
         ):
-            matches = [c for c in checks if c.get("details_url") == url]
-            if len(matches) == 1 and unrelated_quality_job(
-                pr["headRefOid"], pr, quality_check_run, matches[0]
-            ):
-                progress = {"startedAt", "completedAt", "status", "conclusion"}
-                unrelated.append({k: v for k, v in row.items() if k not in progress})
-                continue
-        considered.append(row)
+            progress = {"startedAt", "completedAt", "status", "conclusion"}
+            unrelated.append({k: v for k, v in row.items() if k not in progress})
+        else:
+            considered.append(row)
     return {**pr, "statusCheckRollup": considered}, unrelated
 
 
