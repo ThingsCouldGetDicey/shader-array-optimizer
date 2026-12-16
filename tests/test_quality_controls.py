@@ -488,6 +488,22 @@ class MergeArchitectureControls(unittest.TestCase):
             ):
                 return gate.main()
 
+        import subprocess
+
+        successful = {**done, "conclusion": "SUCCESS"}
+        with patch.object(
+            gate, "quality_check_run", side_effect=AssertionError("unnecessary read")
+        ):
+            self.assertEqual(preflight([successful], [successful]), 0)
+        for exc in (
+            subprocess.TimeoutExpired("gh", 1),
+            subprocess.CalledProcessError(1, "gh"),
+            ValueError("invalid"),
+        ):
+            with patch.object(gate, "quality_check_run", side_effect=exc):
+                self.assertEqual(preflight([row], [done]), 1)
+                self.assertEqual(preflight([done], [done]), 1)
+        self.assertEqual(preflight([successful], [done]), 0)
         self.assertEqual(preflight([row], [done]), 0)
         self.assertEqual(preflight([done], [done]), 0)
         self.assertEqual(preflight([row], []), 1)

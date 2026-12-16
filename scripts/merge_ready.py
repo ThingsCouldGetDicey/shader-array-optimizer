@@ -427,21 +427,36 @@ def is_linux_rollup(row):
     )
 
 
-def scoped_rollup(pr, checks):
+def optional_exclusion(pr, check):
+    """A failed optional lookup leaves the original check fully in scope."""
+    try:
+        return unrelated_quality_job(pr["headRefOid"], pr, quality_check_run, check)
+    except (ValueError, subprocess.SubprocessError):
+        return False
+
+
+def unrelated_urls(pr, current, checks):
+    # Stable successful rows already pass the ordinary roll-up test. Only
+    # consider exceptions for a blocking row or a change between snapshots.
+    before = unique_urls(pr.get("statusCheckRollup", []), "detailsUrl")
+    after = unique_urls(current.get("statusCheckRollup", []), "detailsUrl")
+    excluded = set()
+    for url, check in unique_urls(checks, "details_url").items():
+        first, last = before.get(url), after.get(url)
+        if not (check and first and last and is_linux_rollup(first) and is_linux_rollup(last)):
+            continue
+        if first == last and not rollup_problems([first]):
+            continue
+        if optional_exclusion(pr, check):
+            excluded.add(url)
+    return excluded
+
+
+def scoped_rollup(pr, excluded):
     """Retain the identity of unrelated jobs while ignoring only their progress."""
-    rollup = pr.get("statusCheckRollup", [])
-    by_url = unique_urls(checks, "details_url")
-    by_row = unique_urls(rollup, "detailsUrl")
     considered, unrelated = [], []
-    for row in rollup:
-        url = row.get("detailsUrl")
-        check = by_url.get(url)
-        if (
-            check
-            and by_row.get(url) is row
-            and is_linux_rollup(row)
-            and unrelated_quality_job(pr["headRefOid"], pr, quality_check_run, check)
-        ):
+    for row in pr.get("statusCheckRollup", []):
+        if row.get("detailsUrl") in excluded:
             progress = {"startedAt", "completedAt", "status", "conclusion"}
             unrelated.append({k: v for k, v in row.items() if k not in progress})
         else:
@@ -488,11 +503,7 @@ def main():
     ]
     threads = read_threads(args.number, head)
     verified_linux_check, hosted_problems = hosted_quality_evidence(pr, checks)
-    before = scoped_rollup(pr, checks)
-    problems = evaluate(
-        before[0], pr_check_inventory(checks, verified_linux_check), reviews, threads
-    )
-    problems += hosted_problems
+    problems = list(hosted_problems)
     try:
         protection = gh("api", f"repos/{REPO}/branches/main/protection")
     except subprocess.CalledProcessError:
@@ -503,7 +514,12 @@ def main():
         problems += protection_problems(protection)
     # Re-read identity and review state after the multi-request preflight.
     current = gh("pr", "view", str(args.number), "-R", REPO, "--json", fields)
-    if current.get("headRefOid") != head or scoped_rollup(current, checks) != before:
+    excluded = unrelated_urls(pr, current, checks)
+    before = scoped_rollup(pr, excluded)
+    problems += evaluate(
+        before[0], pr_check_inventory(checks, verified_linux_check), reviews, threads
+    )
+    if current.get("headRefOid") != head or scoped_rollup(current, excluded) != before:
         problems.append("PR state changed during readiness inspection; recheck")
     print(f"PR #{args.number}: {head}")
     if args.merge:
