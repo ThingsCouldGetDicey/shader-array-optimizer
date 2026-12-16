@@ -48,12 +48,7 @@ def complete_inventory(endpoint, key, fetch_pages):
     return list(inventory.values())
 
 
-def read_check_inventory(head, fetch_pages=pages, *, pr=None, lookup=None):
-    """Enumerate suites first, avoiding the commit check-run suite limit."""
-    if not re.fullmatch(r"[a-f0-9]{40}", head):
-        raise ValueError("Invalid commit identity")
-    endpoint = f"repos/{REPO}/commits/{head}/check-suites?per_page=100"
-    suites = complete_inventory(endpoint, "check_suites", fetch_pages)
+def read_suite_runs(head, suites, fetch_pages):
     inventory = {}
     for suite in suites:
         if suite.get("head_sha") != head:
@@ -76,6 +71,38 @@ def read_check_inventory(head, fetch_pages=pages, *, pr=None, lookup=None):
             ):
                 raise ValueError("Check run provenance mismatch")
             inventory[run["id"]] = run
+    return inventory
+
+
+def run_identity(run):
+    return (
+        run.get("head_sha"),
+        (run.get("app") or {}).get("slug"),
+        (run.get("check_suite") or {}).get("id"),
+        run.get("name"),
+        run.get("details_url"),
+    )
+
+
+def unrelated_quality_job(head, pr, lookup, run):
+    # Missing provenance cannot excuse a status change.
+    return (
+        pr is not None
+        and pr.get("headRefOid") == head
+        and lookup is not None
+        and (run.get("app") or {}).get("slug") == "github-actions"
+        and run.get("name") == LINUX_GATE
+        and not quality_applies(pr, run, lookup(run))
+    )
+
+
+def read_check_inventory(head, fetch_pages=pages, *, pr=None, lookup=None):
+    """Enumerate suites first, avoiding the commit check-run suite limit."""
+    if not re.fullmatch(r"[a-f0-9]{40}", head):
+        raise ValueError("Invalid commit identity")
+    endpoint = f"repos/{REPO}/commits/{head}/check-suites?per_page=100"
+    suites = complete_inventory(endpoint, "check_suites", fetch_pages)
+    inventory = read_suite_runs(head, suites, fetch_pages)
     # Detect suites added or removed while their runs were being read.
     again = complete_inventory(endpoint, "check_suites", fetch_pages)
 
@@ -86,52 +113,17 @@ def read_check_inventory(head, fetch_pages=pages, *, pr=None, lookup=None):
 
     if suite_identities(suites) != suite_identities(again):
         raise ValueError("GitHub check suites changed during inspection")
-    for suite in again:
-        app = (suite.get("app") or {}).get("slug")
-        if app not in REQUIRED.values():
-            continue
-        ident = suite["id"]
-        runs = complete_inventory(
-            f"repos/{REPO}/check-suites/{ident}/check-runs?filter=all&per_page=100",
-            "check_runs",
-            fetch_pages,
-        )
-        prior = {
-            run["id"]: run
-            for run in inventory.values()
-            if (run.get("check_suite") or {}).get("id") == ident
-        }
-
-        def relevant(run):
-            return (
-                run.get("head_sha"),
-                (run.get("app") or {}).get("slug"),
-                (run.get("check_suite") or {}).get("id"),
-                run.get("name"),
-                run.get("details_url"),
-            )
-
-        if {run["id"]: relevant(run) for run in runs} != {
-            key: relevant(run) for key, run in prior.items()
-        }:
+    latest = read_suite_runs(head, again, fetch_pages)
+    if inventory.keys() != latest.keys():
+        raise ValueError("Check run inventory changed during inspection")
+    for key, run in latest.items():
+        previous = inventory[key]
+        if run_identity(previous) != run_identity(run):
+            raise ValueError("Required check identity changed during inspection")
+        changed = any(run.get(field) != previous.get(field) for field in ("status", "conclusion"))
+        if changed and not unrelated_quality_job(head, pr, lookup, run):
             raise ValueError("Required check evidence changed during inspection")
-        for run in runs:
-            previous = prior[run["id"]]
-            if all(run.get(key) == previous.get(key) for key in ("status", "conclusion")):
-                continue
-            # Only status/conclusion may vary and only after proving the
-            # job cannot be selected by the same PR provenance predicate.
-            if (
-                pr is None
-                or pr.get("headRefOid") != head
-                or lookup is None
-                or app != "github-actions"
-                or run.get("name") != LINUX_GATE
-                or quality_applies(pr, run, lookup(run))
-            ):
-                raise ValueError("Required check evidence changed during inspection")
-            inventory[run["id"]] = run
-    return list(inventory.values())
+    return list(latest.values())
 
 
 def pr_problems(pr):
@@ -321,23 +313,7 @@ def quality_check_run(check):
     return run
 
 
-def quality_applies(pr, check, run):
-    """False only for a verified non-PR event or a different PR."""
-    if (
-        run.get("path") != QUALITY_PATH
-        or run.get("head_sha") != pr["headRefOid"]
-        or run.get("check_suite_id") != (check.get("check_suite") or {}).get("id")
-    ):
-        raise ValueError("Unexpected quality check provenance")
-    if run.get("event") in ("workflow_dispatch", "push"):
-        return False
-    if run.get("event") != "pull_request":
-        raise ValueError("Unexpected quality run event")
-    # Skip only conclusively identified other PRs. Unknown or inconsistent
-    # associations, including a retargeted copy of this PR, fail closed.
-    associated = run.get("pull_requests")
-    if not isinstance(associated, list) or not associated:
-        raise ValueError("Missing PR-run association")
+def associated_pr_identities(pr, associated):
     identities = set()
     for item in associated:
         if not isinstance(item, dict):
@@ -356,6 +332,27 @@ def quality_applies(pr, check, run):
         ):
             raise ValueError("Ambiguous PR-run association")
         identities.add((number, base["ref"]))
+    return identities
+
+
+def quality_applies(pr, check, run):
+    """False only for a verified non-PR event or a different PR."""
+    if (
+        run.get("path") != QUALITY_PATH
+        or run.get("head_sha") != pr["headRefOid"]
+        or run.get("check_suite_id") != (check.get("check_suite") or {}).get("id")
+    ):
+        raise ValueError("Unexpected quality check provenance")
+    if run.get("event") in ("workflow_dispatch", "push"):
+        return False
+    if run.get("event") != "pull_request":
+        raise ValueError("Unexpected quality run event")
+    # Skip only conclusively identified other PRs. Unknown or inconsistent
+    # associations, including a retargeted copy of this PR, fail closed.
+    associated = run.get("pull_requests")
+    if not isinstance(associated, list) or not associated:
+        raise ValueError("Missing PR-run association")
+    identities = associated_pr_identities(pr, associated)
     current = (pr["number"], pr["baseRefName"])
     if current not in identities:
         if any(number == pr["number"] for number, _ in identities):
