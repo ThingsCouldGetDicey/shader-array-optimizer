@@ -41,6 +41,7 @@ REQUIRED_IDS |= {
         "test_suite_scoped_inventory_reaches_older_required_check",
         "test_suite_metadata_changes_do_not_hide_required_evidence_changes",
         "test_only_proven_unrelated_run_progress_is_ignored",
+        "test_preflight_tracks_manual_identity_without_its_progress",
     )
 }
 

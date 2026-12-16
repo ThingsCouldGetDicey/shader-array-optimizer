@@ -408,6 +408,30 @@ def pr_check_inventory(checks, verified_linux_check):
     return result
 
 
+def scoped_rollup(pr, checks):
+    """Retain the identity of unrelated jobs while ignoring only their progress."""
+    rollup = pr.get("statusCheckRollup", [])
+    considered, unrelated = [], []
+    for row in rollup:
+        url = row.get("detailsUrl")
+        if (
+            row.get("__typename") == "CheckRun"
+            and row.get("name") == LINUX_GATE
+            and row.get("workflowName") == "Linux quality"
+            and url
+            and sum(c.get("detailsUrl") == url for c in rollup) == 1
+        ):
+            matches = [c for c in checks if c.get("details_url") == url]
+            if len(matches) == 1 and unrelated_quality_job(
+                pr["headRefOid"], pr, quality_check_run, matches[0]
+            ):
+                progress = {"startedAt", "completedAt", "status", "conclusion"}
+                unrelated.append({k: v for k, v in row.items() if k not in progress})
+                continue
+        considered.append(row)
+    return {**pr, "statusCheckRollup": considered}, unrelated
+
+
 def automatic_merge_blockers():
     # GitHub's head-match merge API has no atomic expected-base or
     # required-specific-reviewer parameter. A PR can also edit its own CI.
@@ -447,7 +471,10 @@ def main():
     ]
     threads = read_threads(args.number, head)
     verified_linux_check, hosted_problems = hosted_quality_evidence(pr, checks)
-    problems = evaluate(pr, pr_check_inventory(checks, verified_linux_check), reviews, threads)
+    before = scoped_rollup(pr, checks)
+    problems = evaluate(
+        before[0], pr_check_inventory(checks, verified_linux_check), reviews, threads
+    )
     problems += hosted_problems
     try:
         protection = gh("api", f"repos/{REPO}/branches/main/protection")
@@ -459,7 +486,7 @@ def main():
         problems += protection_problems(protection)
     # Re-read identity and review state after the multi-request preflight.
     current = gh("pr", "view", str(args.number), "-R", REPO, "--json", fields)
-    if current != pr:
+    if current.get("headRefOid") != head or scoped_rollup(current, checks) != before:
         problems.append("PR state changed during readiness inspection; recheck")
     print(f"PR #{args.number}: {head}")
     if args.merge:

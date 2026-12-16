@@ -408,3 +408,94 @@ class MergeArchitectureControls(unittest.TestCase):
                 collect({**action, **override})
         with self.assertRaises(ValueError):
             collect(action, details_url="changed")
+
+    def test_preflight_tracks_manual_identity_without_its_progress(self):
+        from contextlib import redirect_stdout
+        from unittest.mock import patch
+
+        from scripts import merge_ready as gate
+
+        head = "e" * 40
+        linux = {
+            "id": 1,
+            "name": gate.LINUX_GATE,
+            "head_sha": head,
+            "app": {"slug": "github-actions"},
+            "check_suite": {"id": 5},
+            "status": "completed",
+            "conclusion": "success",
+        }
+        url = f"https://github.com/{gate.REPO}/actions/runs/99/job/2"
+        manual = {**linux, "id": 2, "details_url": url, "status": "in_progress"}
+        checks = [linux, manual] + [
+            {**linux, "id": i, "app": {"slug": gate.REQUIRED[name]}, "name": name}
+            for i, name in enumerate(("CodeRabbit", "SonarCloud Code Analysis"), 3)
+        ]
+        proof = {
+            "path": gate.QUALITY_PATH,
+            "event": "workflow_dispatch",
+            "id": 99,
+            "head_sha": head,
+            "check_suite_id": 5,
+        }
+        row = {
+            "__typename": "CheckRun",
+            "workflowName": "Linux quality",
+            "name": gate.LINUX_GATE,
+            "detailsUrl": url,
+            "status": "IN_PROGRESS",
+        }
+        done = {**row, "status": "COMPLETED", "conclusion": "FAILURE", "completedAt": "later"}
+        pr = {
+            "number": 3,
+            "headRefOid": head,
+            "baseRefName": "main",
+            "state": "OPEN",
+            "isDraft": False,
+            "mergeable": "MERGEABLE",
+            "mergeStateStatus": "CLEAN",
+            "reviewDecision": "APPROVED",
+        }
+        review = {
+            "id": 8,
+            "commit_id": head,
+            "user": {"login": gate.RABBIT, "type": "Bot"},
+            "state": "APPROVED",
+        }
+
+        def preflight(first, last, **changes):
+            reads = iter(
+                [{**pr, "statusCheckRollup": first}, {**pr, "statusCheckRollup": last, **changes}]
+            )
+
+            def reply(*args):
+                if args[0] == "pr":
+                    return next(reads)
+                if args[-1].endswith("/protection"):
+                    return {}
+                self.assertEqual(args[-1], f"repos/{gate.REPO}/actions/runs/99")
+                return proof
+
+            with (
+                patch("sys.argv", ["merge_ready.py", "3"]),
+                patch.object(gate, "gh", side_effect=reply),
+                patch.object(gate, "read_check_inventory", return_value=checks),
+                patch.object(gate, "pages", return_value=[[review]]),
+                patch.object(gate, "read_threads", return_value=[]),
+                patch.object(gate, "hosted_quality_evidence", return_value=(linux, [])),
+                patch.object(gate, "protection_problems", return_value=[]),
+                redirect_stdout(io.StringIO()),
+            ):
+                return gate.main()
+
+        self.assertEqual(preflight([row], [done]), 0)
+        self.assertEqual(preflight([done], [done]), 0)
+        self.assertEqual(preflight([row], []), 1)
+        self.assertEqual(preflight([row], [done], reviewDecision="CHANGES_REQUESTED"), 1)
+        for bad in (
+            [row, row],
+            [{**row, "detailsUrl": url + "0"}],
+            [{**row, "name": "Other"}],
+            [row, {"state": "FAILURE", "context": "ci"}],
+        ):
+            self.assertEqual(preflight(bad, bad), 1)
