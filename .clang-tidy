@@ -1,0 +1,4 @@
+Checks: '-*,clang-analyzer-*,bugprone-use-after-move,bugprone-sizeof-expression,bugprone-dangling-handle'
+WarningsAsErrors: '*'
+HeaderFilterRegex: '(^|/)(src|bench|tests)/'
+FormatStyle: file

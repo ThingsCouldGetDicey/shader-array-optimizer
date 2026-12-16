@@ -2,3 +2,7 @@ build/
 *.log
 *.spv
 *.csv
+
+build-universal/
+
+build-quality/
