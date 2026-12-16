@@ -7,7 +7,7 @@ import sys
 
 from cost_oracle import cost, improves
 
-exe, folder, assembler, validator, glslang = sys.argv[1:]
+exe, folder, assembler, validator, glslang, variant_test, linker = sys.argv[1:]
 root = pathlib.Path(__file__).resolve().parent / "fixtures"
 out = pathlib.Path(folder)
 out.mkdir(parents=True, exist_ok=True)
@@ -72,6 +72,7 @@ for entry in results:
             g for g in ["uniform", "immutable", "affine"] if (root / g / entry["fixture"]).exists()
         )
         src = out / (group + "-" + pathlib.Path(entry["fixture"]).stem + ".spv")
+    run([variant_test, str(src)])
     auto, dst = transform(src, "auto")
     assert auto["changed"] == entry["result"]["changed"], (entry, auto)
     if auto["changed"]:
@@ -85,6 +86,21 @@ for entry in results:
         {"source": src.name, "candidate": dst.name, "changed": entry["result"]["changed"]}
     )
 print(len(results), "automatic selection and determinism cases passed")
+# One linked module exercises all seven distinct pass combinations.
+parts = [out / "mutable-updates.spv"]
+for group, stem in [("uniform", "n2-p0-s1"), ("immutable", "n2")]:
+    assembly = (root / group / (stem + ".spvasm")).read_text()
+    part = out / (group + "-entry.spv")
+    run(
+        [assembler, "--target-env", "vulkan1.3", "-o", str(part), "-"],
+        input=assembly.replace('"main"', f'"{group}"'),
+        text=True,
+    )
+    parts.append(part)
+combined = out / "three-entry.spv"
+run([linker, "--target-env", "vulkan1.3", *map(str, parts), "-o", str(combined)])
+run([validator, "--target-env", "vulkan1.3", str(combined)])
+run([variant_test, str(combined), "--require-all"])
 # Non-destructive output contract.
 src = out / "mutable-updates.spv"
 original = src.read_bytes()

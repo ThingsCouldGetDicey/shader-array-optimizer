@@ -2,6 +2,8 @@
 #include "promote.hpp"
 #include "small_array.hpp"
 #include "uniform_copy.hpp"
+#include <algorithm>
+#include <array>
 #include <spirv-tools/libspirv.hpp>
 #include <spirv-tools/optimizer.hpp>
 namespace shader_optimizer {
@@ -136,6 +138,50 @@ inline bool dominates(const Cost &a, const Cost &b) {
           a.loops < b.loops || a.loads < b.loads || a.stores < b.stores ||
           a.accesses < b.accesses || a.local_arrays < b.local_arrays);
 }
+// The caller has validated original for env. Each pass validates every
+// changed intermediate. A prefix is usable only after its pass succeeds.
+// Visit in mask order so ties and the first report for each module are stable.
+template <class Visitor>
+inline void visit_variants(const W &original, const Cost &baseline,
+                           spvtools::SpirvTools &validator, spv_target_env env,
+                           Visitor visit) {
+  struct Prefix {
+    W words;
+    Report report{};
+  };
+  std::array<Prefix, 8> states{};
+  for (unsigned mask = 1; mask < states.size(); ++mask) {
+    if ((mask & 1) && !baseline.loops)
+      continue;
+    const unsigned pass = mask >= 4 ? 4 : mask >= 2 ? 2 : 1;
+    const unsigned parent = mask ^ pass;
+    // An empty slot represents a failed or duplicate prefix. An identical
+    // earlier module already covers every suffix at a smaller mask.
+    if (parent && states[parent].words.empty())
+      continue;
+    auto &entry = states[mask];
+    entry.report = states[parent].report;
+    W next = parent ? states[parent].words : original;
+    bool ok = false;
+    switch (pass) {
+    case 1:
+      ok = apply_uniform(next, entry.report.u, validator);
+      break;
+    case 2:
+      ok = apply_immutable(next, entry.report.s, validator);
+      break;
+    case 4:
+      ok = apply_mutable(next, entry.report.m, validator, env);
+      break;
+    }
+    if (!ok || next == original ||
+        std::any_of(states.begin() + 1, states.begin() + mask,
+                    [&](const Prefix &prev) { return next == prev.words; }))
+      continue;
+    entry.words = std::move(next);
+    visit(entry.words, mask, entry.report);
+  }
+}
 // Game-independent candidate discovery; offline research API, not a deployment
 // guarantee.
 inline bool select(const W &original, W &out, Report &report) {
@@ -148,36 +194,27 @@ inline bool select(const W &original, W &out, Report &report) {
   if (!baseline.valid || !baseline.local_arrays)
     return true;
   auto best = baseline;
-  std::vector<W> seen;
-  for (unsigned mask = 1; mask < 8; ++mask) {
-    if ((mask & 1) && !baseline.loops)
-      continue;
-    W candidate;
-    Report r{};
-    if (!transform(original, candidate, r, mask & 1, mask & 2, mask & 4) ||
-        candidate == original)
-      continue;
-    if (std::find(seen.begin(), seen.end(), candidate) != seen.end())
-      continue;
-    seen.push_back(candidate);
-    auto consider = [&](const W &v) {
-      auto c = cost(v);
-      if (dominates(c, baseline) && dominates(c, best)) {
-        out = v;
-        best = c;
-        report = r;
-      }
-    };
-    consider(candidate);
-    spvtools::Optimizer opt(SPV_ENV_VULKAN_1_3);
-    opt.RegisterPass(spvtools::CreateAggressiveDCEPass(true));
-    opt.RegisterPass(spvtools::CreateLocalRedundancyEliminationPass());
-    opt.RegisterPass(spvtools::CreateSimplificationPass());
-    W clean;
-    if (opt.Run(candidate.data(), candidate.size(), &clean) &&
-        validator.Validate(clean))
-      consider(clean);
-  }
+  visit_variants(original, baseline, validator, SPV_ENV_VULKAN_1_3,
+                 [&](const W &candidate, unsigned, const Report &r) {
+                   auto consider = [&](const W &v) {
+                     auto c = cost(v);
+                     if (dominates(c, baseline) && dominates(c, best)) {
+                       out = v;
+                       best = c;
+                       report = r;
+                     }
+                   };
+                   consider(candidate);
+                   spvtools::Optimizer opt(SPV_ENV_VULKAN_1_3);
+                   opt.RegisterPass(spvtools::CreateAggressiveDCEPass(true));
+                   opt.RegisterPass(
+                       spvtools::CreateLocalRedundancyEliminationPass());
+                   opt.RegisterPass(spvtools::CreateSimplificationPass());
+                   W clean;
+                   if (opt.Run(candidate.data(), candidate.size(), &clean) &&
+                       validator.Validate(clean))
+                     consider(clean);
+                 });
   return true;
 }
 } // namespace shader_optimizer
